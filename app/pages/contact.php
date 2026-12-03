@@ -1,25 +1,27 @@
 <?php
 
-include_once '../includes/env.php';
+$company = (string) Core\Config::get('app.name');
 
-$title_override = "Contact $company_name for Your Rental Needs Today!";
+$title = "Contact $company for Your Rental Needs Today!";
 $page = "contact";
-$description = "Get in touch with $company_name in Antigua via phone, email, or our contact form. We're open 7 days a week to assist you with your car rental needs.";
-$structured_data = [
+$path = "/contact";
+$styles = ["contact"];
+$description = "Get in touch with $company in Antigua via phone, email, or our contact form. We're open 7 days a week to assist you with your car rental needs.";
+$structuredData = [
     [
         "@context" => "https://schema.org",
         "@type" => "ContactPage",
-        "name" => "$company_name | Contact",
+        "name" => "$company | Contact",
         "description" => $description,
-        "url" => "https://$www_domain/contact/"
+        "url" => url('/contact')
     ],
     [
         "@context" => "https://schema.org",
         "@type" => "LocalBusiness",
-        "name" => "$company_name",
+        "name" => "$company",
         "description" => "Rent affordable and well-maintained cars in Antigua and Barbuda.",
-        "image" => "https://$www_domain/logo.avif",
-        "url" => "https://$www_domain/",
+        "image" => url('/assets/img/logo.avif'),
+        "url" => url('/'),
         "address" => [
             "@type" => "PostalAddress",
             "streetAddress" => "Herbert's road",
@@ -40,7 +42,7 @@ $structured_data = [
 ];
 
 
-include_once '../includes/header.php';
+include __DIR__ . '/../partials/header.php';
 
 ?>
 
@@ -50,7 +52,7 @@ include_once '../includes/header.php';
 
 <section id="contact-card-section">
     <div class="inner">
-        <h2><?php echo $company_name; ?></h2>
+        <h2><?= e($company) ?></h2>
 
         <div class="contact-brief-info">
             <span>Herbert’s road</span>
@@ -103,4 +105,4 @@ include_once '../includes/header.php';
 </section>
 
 
-<?php include_once '../includes/footer.php'; ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

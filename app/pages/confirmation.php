@@ -1,33 +1,34 @@
 <?php
-
-session_start();
-
-include_once '../includes/connection.php';
-
-$title_suffix = "Confirmation";
+/**
+ * Confirmation page: /confirmation?key=<order key> shows one order request; without a key, a form to look one up.
+ * @var string|null $key @var array|null $found from order_by_key() (app/routes.php)
+ */
+$company = (string) Core\Config::get('app.name');
 $page = "confirmation";
-$description = "Thank you for choosing $company_name. Your order has been requested. Review your order details, including vehicle, add-ons, and estimated total.";
-$extra_css = "reservation";
-$structured_data = [
+$path = "/confirmation";
+$styles = ["confirmation", "reservation"];
+$title = "$company | Confirmation";
+$description = "Thank you for choosing $company. Your order has been requested. Review your order details, including vehicle, add-ons, and estimated total.";
+$structuredData = [
     [
         "@context" => "https://schema.org",
         "@type" => "WebPage",
-        "name" => $company_name,
+        "name" => $company,
         "description" => $description,
-        "url" => "https://$www_domain/",
+        "url" => url('/'),
         "publisher" => [
             "@type" => "Organization",
-            "name" => $company_name,
-            "logo" => "https://$www_domain/assets/images/logo.avif"
+            "name" => $company,
+            "logo" => url('/assets/img/logo.avif')
         ]
     ],
     [
         "@context" => "https://schema.org",
         "@type" => "LocalBusiness",
-        "name" => $company_name,
+        "name" => $company,
         "description" => "Rent affordable and well-maintained cars in Antigua and Barbuda.",
-        "image" => "https://$www_domain/logo.avif",
-        "url" => "https://$www_domain/",
+        "image" => url('/assets/img/logo.avif'),
+        "url" => url('/'),
         "address" => [
             "@type" => "PostalAddress",
             "streetAddress" => "Herbert's road",
@@ -47,55 +48,28 @@ $structured_data = [
     ]
 ];
 
-$key = isset($_GET['key']) && is_string($_GET['key']) ? $_GET['key'] : null;
-$jack_testing = (isset($_GET['test']) && ($_GET['test'] == 'true'));
 
-if (isset($key)) {
-    // Get the order request
-    $stmt = $con->prepare("SELECT * FROM order_requests WHERE `key` = ?");
-    $stmt->bind_param('s', $key);
-    $stmt->execute();
-    $order_request = $stmt->get_result()->fetch_assoc();
-}
+if ($found !== null) {
+    ['order' => $order, 'vehicle' => $vehicle, 'addOns' => $addOns, 'contact' => $contact] = $found;
+    $summary = summary_for_order($order, $vehicle, $addOns);
 
-if (isset($order_request)) {
-    // Get the add-ons
-    $order_request_add_on_query = "SELECT * FROM order_request_add_ons WHERE `order_request_id` = {$order_request['id']}";
-    $order_request_add_on_result = mysqli_query($con, $order_request_add_on_query);
-    $add_ons = [];
-    while ($add_on = mysqli_fetch_assoc($order_request_add_on_result)) {
-        $add_on_query = "SELECT * FROM add_ons WHERE `id` = {$add_on['add_on_id']}";
-        $add_on_result = mysqli_query($con, $add_on_query);
-        $add_ons[] = mysqli_fetch_assoc($add_on_result);
-    }
-
-    // Get the vehicle
-    $vehicle_query = "SELECT * FROM vehicles WHERE `id` = {$order_request['car_id']}";
-    $vehicle_result = mysqli_query($con, $vehicle_query);
-    $vehicle = mysqli_fetch_assoc($vehicle_result);
-
-    // Get the contact infos
-    $contact_info_query = "SELECT * FROM contact_info WHERE `id` = {$order_request['contact_info_id']}";
-    $contact_info_result = mysqli_query($con, $contact_info_query);
-    $contact_info = mysqli_fetch_assoc($contact_info_result);
-
-    $structured_data[] = [
+    $structuredData[] = [
         "@context" => "https://schema.org",
         "@type" => "Order",
-        "orderNumber" => $order_request['id'],
-        "orderStatus" => $order_request['confirmed'] ? "https://schema.org/OrderPickupAvailable" : "https://schema.org/OrderProcessing",
-        "orderDate" => $order_request['created_at'],
+        "orderNumber" => $order['id'],
+        "orderStatus" => $order['confirmed'] ? "https://schema.org/OrderPickupAvailable" : "https://schema.org/OrderProcessing",
+        "orderDate" => $order['created_at'],
         "acceptedOffer" => [
             "@type" => "Offer",
-            "name" => "Car rental for {$order_request['days']} days",
-            "description" => "{$vehicle['type']} with room for {$vehicle['people']} people for {$order_request['days']} days",
+            "name" => "Car rental for {$order['days']} days",
+            "description" => "{$vehicle['type']} with room for {$vehicle['people']} people for {$order['days']} days",
             "priceCurrency" => "USD",
-            "price" => $order_request['sub_total'],
+            "price" => $order['sub_total'],
             "itemOffered" => [
                 "@type" => "Product",
                 "name" => $vehicle['name'],
                 "description" => "{$vehicle['type']} with room for {$vehicle['people']}",
-                "image" => "https://$www_domain/assets/images/vehicles/{$vehicle['slug']}.avif",
+                "image" => url(vehicle_image_url($vehicle)),
                 "brand" => [
                     "@type" => "Brand",
                     "name" => explode(" ", $vehicle['name'])[0]
@@ -106,7 +80,7 @@ if (isset($order_request)) {
                     "price" => $vehicle['base_price_USD'],
                     "eligibleQuantity" => [
                         "@type" => "QuantitativeValue",
-                        "value" => $order_request['days'],
+                        "value" => $order['days'],
                         "unitCode" => "DAY"
                     ],
                     "itemOffered" => [
@@ -150,25 +124,25 @@ if (isset($order_request)) {
         ],
         "customer" => [
             "@type" => "Person",
-            "name" => $contact_info['first_name'] . " " . $contact_info['last_name'],
-            "email" => $contact_info['email'],
-            "telephone" => $contact_info['phone'],
+            "name" => $contact['first_name'] . " " . $contact['last_name'],
+            "email" => $contact['email'],
+            "telephone" => $contact['phone'],
             "address" => [
                 "@type" => "PostalAddress",
-                "streetAddress" => $contact_info['street'],
-                "addressLocality" => $contact_info['town_or_city'],
-                "addressRegion" => $contact_info['state_or_county'],
-                "addressCountry" => $contact_info['country_or_region']
+                "streetAddress" => $contact['street'],
+                "addressLocality" => $contact['town_or_city'],
+                "addressRegion" => $contact['state_or_county'],
+                "addressCountry" => $contact['country_or_region']
             ]
         ]
     ];
 
     // Adding Add-ons as part of the order
-    foreach ($add_ons as $add_on) {
-        $structured_data[2]['acceptedOffer']['addOn']['itemOffered'][] = [
+    foreach ($addOns as $add_on) {
+        $structuredData[count($structuredData) - 1]['acceptedOffer']['addOn']['itemOffered'][] = [
             "@type" => "Service",
             "name" => $add_on['name'],
-            "description" => strip_tags($add_on['description']),
+            "description" => $add_on['description'],
             "offers" => [
                 "@type" => "Offer",
                 "price" => $add_on['cost'],
@@ -186,25 +160,24 @@ if (isset($order_request)) {
     }
 }
 
-include_once '../includes/header.php';
-
+include __DIR__ . '/../partials/header.php';
 ?>
 
 <section class="general-header">
     <h1>Order Requested</h1>
 </section>
 
-<?php if (isset($order_request)) { ?>
+<?php if ($found !== null) { ?>
     <section id="confirmation-section">
         <div class="inner">
             <h2>Thank you! Your order has been requested.</h2>
 
             <div class="reservation-flow-container">
-                <?php include '../includes/reservation-summary.php'; ?>
+                <?php include __DIR__ . '/../partials/reservation-summary.php'; ?>
                 <div class="right">
                     <div class="order-header">
                         <span>Order Number:</span>
-                        <span><?php echo $order_request['id']; ?></span>
+                        <span><?= e($order['id']) ?></span>
                     </div>
 
                     <h6>Summary</h6>
@@ -213,47 +186,38 @@ include_once '../includes/header.php';
                         <div class="order-summary-item itinerary">
                             <div class="left">
                                 <h6>Pick Up</h6>
-                                <p><?php echo date('F d, Y h:i A', strtotime($order_request['pick_up'])); ?></p>
+                                <p><?= e(date('F d, Y h:i A', strtotime($order['pick_up']))) ?></p>
                             </div>
                             <div class="right">
                                 <h6>Drop Off</h6>
-                                <p><?php echo date('F d, Y h:i A', strtotime($order_request['drop_off'])); ?></p>
+                                <p><?= e(date('F d, Y h:i A', strtotime($order['drop_off']))) ?></p>
                             </div>
                         </div>
                         <div class="order-summary-item vehicle">
                             <div class="left">
                                 <h6>Vehicle Type</h6>
-                                <p><?php echo "{$vehicle['name']} {$vehicle['type']}"; ?></p>
+                                <p><?= e($vehicle['name'] . ' ' . $vehicle['type']) ?></p>
                             </div>
                             <div class="right">
                                 <h6>Add-ons</h6>
-                                <p><?php
-                                    $counter = 0;
-                                    foreach ($add_ons as $add_on) {
-                                        $prefix = $counter > 0 ? ", " : "";
-                                        $counter++;
-                                        echo "<span>{$prefix}{$add_on['name']}</span>";
-                                    } ?>
-                                </p>
+                                <p><?php foreach ($addOns as $i => $addOn) { ?><span><?= $i > 0 ? ', ' : '' ?><?= e($addOn['name']) ?></span><?php } ?></p>
                             </div>
                         </div>
                         <div class="order-summary-item contact-info">
                             <div class="left">
                                 <h6>Your Information</h6>
                                 <p>
-                                    <?php
-                                    echo "{$contact_info['first_name']} {$contact_info['last_name']}<br>";
-                                    echo "{$contact_info['street']}<br>";
-                                    echo "{$contact_info['town_or_city']}, {$contact_info['state_or_county']}<br>";
-                                    echo "{$contact_info['country_or_region']}<br>";
-                                    echo "{$contact_info['phone']}<br>";
-                                    echo "{$contact_info['email']}<br>";
-                                    ?>
+                                    <?= e($contact['first_name'] . ' ' . $contact['last_name']) ?><br>
+                                    <?= e($contact['street']) ?><br>
+                                    <?= e($contact['town_or_city'] . ', ' . $contact['state_or_county']) ?><br>
+                                    <?= e($contact['country_or_region']) ?><br>
+                                    <?= e($contact['phone']) ?><br>
+                                    <?= e($contact['email']) ?><br>
                                 </p>
                             </div>
                             <div class="right">
                                 <h6>Payment Information</h6>
-                                <p>Estimated Total - <?php echo $estimated_total; ?></p>
+                                <p>Estimated Total - <?= e($summary['total']) ?></p>
                             </div>
                         </div>
                     </div>
@@ -266,23 +230,22 @@ include_once '../includes/header.php';
 
 <section id="key-submit-section">
     <div class="inner">
-        <?php if (!isset($key)) {
-            echo "<h2>Find Your Reservation</h2>";
-        } else {
-            if (!isset($order_request)) {
-                echo "<h2>No rservation found with key <span>\"" . htmlspecialchars($key, ENT_QUOTES, 'UTF-8') . "\"</span></h2>";
-            }
-            echo "<h2>Find A Different Reservation</h2>";
-        } ?>
+        <?php if ($key === null) { ?>
+            <h2>Find Your Reservation</h2>
+        <?php } else { ?>
+            <?php if ($found === null) { ?>
+                <h2>No rservation found with key <span>"<?= e($key) ?>"</span></h2>
+            <?php } ?>
+            <h2>Find A Different Reservation</h2>
+        <?php } ?>
         <form id="confirmation-key-form" method="get">
             <div class="input-container">
                 <label for="key">Confirmation Key</label>
                 <input type="text" name="key" placeholder="example-key-123">
-                <input type="hidden" name="test" value="true">
             </div>
             <button type="submit">Submit</button>
         </form>
     </div>
 </section>
 
-<?php include_once '../includes/footer.php'; ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

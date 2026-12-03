@@ -1,52 +1,427 @@
 <?php
 
-function makeAddOnDescriptionStr($add_on, $vehicles)
-{
-    $add_on_str = $add_on['description'];
-    if ($add_on['name'] !== "Collision Insurance") return $add_on_str;
+declare(strict_types=1);
 
-    $insurance_strings_arr = [];
-    foreach ($vehicles as $vehicle) {
-        $key = "USD\${$vehicle['insurance']}/day";
-        if (isset($insurance_strings_arr[$key])) {
-            $insurance_strings_arr[$key] = $insurance_strings_arr[$key] . " / " . $vehicle['name'];
-        } else {
-            $insurance_strings_arr[$key] = $vehicle['name'];
+use Core\Config;
+use Core\Db;
+use Core\Mail;
+use Core\Session;
+use Core\View;
+
+/*
+ * The booking flow. A visitor's reservation-in-progress lives in the session under "reservation":
+ *   itinerary  pick-up/return place and time (from the date pickers)
+ *   vehicle    the chosen vehicle row (+ imgSrc), discount: its multi-day discount row or null
+ *   add_ons    chosen add-on rows, keyed by id
+ *   step       which step of /reservation to open on
+ * The browser reads and changes it through POST /api/reservation (public/assets/js/site.js).
+ */
+
+const RESERVATION_LOCATIONS = ['Choose Office', 'Airport'];
+
+// ---------------------------------------------------------------------------------------------------------
+// Prices
+
+/** "$USD55" style price, as the site has always shown it. */
+function price_string(mixed $rate, int $days = 1): string
+{
+    return '$USD' . ((int) $rate * $days);
+}
+
+/**
+ * Rental days between pick-up and return: every started 24 hours counts as a day (10 AM Monday to 3 PM Thursday
+ * is 4 days). Always worked out here, never taken from the browser.
+ */
+function days_between(string $pickUp, string $return): int
+{
+    try {
+        $seconds = (new DateTime($return))->getTimestamp() - (new DateTime($pickUp))->getTimestamp();
+    } catch (Exception) {
+        return 1;
+    }
+    return max(1, (int) ceil($seconds / 86400));
+}
+
+/** Daily price for a vehicle: its discount price when a discount applies. */
+function vehicle_day_price(array $vehicle, ?array $discount): int
+{
+    return (int) ($discount !== null ? $discount['price_USD'] : $vehicle['base_price_USD']);
+}
+
+function is_collision_insurance(array $addOn): bool
+{
+    return $addOn['name'] === 'Collision Insurance';
+}
+
+/** Daily (or fixed) rate of an add-on: collision insurance costs the vehicle's insurance rate. */
+function add_on_rate(array $addOn, ?array $vehicle): int
+{
+    if (is_collision_insurance($addOn)) {
+        return $vehicle !== null ? (int) $vehicle['insurance'] : 0;
+    }
+    return (int) $addOn['cost'];
+}
+
+/** What an add-on costs for the whole rental. Only collision insurance is charged per day. */
+function add_on_total(array $addOn, int $days, ?array $vehicle): int
+{
+    if (is_collision_insurance($addOn)) {
+        return $vehicle !== null ? (int) $vehicle['insurance'] * $days : 0;
+    }
+    return (int) $addOn['cost'];
+}
+
+/** @param iterable<array> $addOns */
+function add_ons_total(iterable $addOns, int $days, ?array $vehicle): int
+{
+    $total = 0;
+    foreach ($addOns as $addOn) {
+        $total += add_on_total($addOn, $days, $vehicle);
+    }
+    return $total;
+}
+
+/** "1 x GPS Navigation" or "1 x Collision Insurance for 3 day(s)". */
+function add_on_line(array $addOn, int|string $days): string
+{
+    $line = '1 x ' . $addOn['name'];
+    if ((string) $addOn['fixed_price'] !== '1') {
+        $line .= ' for ' . $days . ' day(s)';
+    }
+    return $line;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The reservation in the session
+
+function reservation_get(): array
+{
+    $reservation = Session::get('reservation', []);
+    return is_array($reservation) ? $reservation : [];
+}
+
+function reservation_put(array $reservation): void
+{
+    Session::set('reservation', $reservation);
+}
+
+function reservation_reset(): void
+{
+    Session::forget('reservation');
+}
+
+/** The itinerary as sent by the date pickers, cleaned: only the expected keys, short strings, numbers as numbers. */
+function itinerary_clean(mixed $data): ?array
+{
+    if (!is_array($data)) {
+        return null;
+    }
+    $text = static fn (mixed $v, int $max = 60): string => is_scalar($v) ? mb_substr(trim(strip_tags((string) $v)), 0, $max) : '';
+    $date = static function (mixed $d) use ($text): array {
+        $d = is_array($d) ? $d : [];
+        return [
+            'date' => $text($d['date'] ?? ''),
+            'ts' => is_numeric($d['ts'] ?? null) ? (int) $d['ts'] : 0,
+            'value' => $text($d['value'] ?? ''),
+            'altValue' => $text($d['altValue'] ?? ''),
+        ];
+    };
+    $same = is_array($data['returnToSameLocation'] ?? null) ? $data['returnToSameLocation'] : [];
+    $sameOn = ($same['value'] ?? '') === 'on';
+    $itinerary = [
+        'pickUpLocation' => $text($data['pickUpLocation'] ?? '', 50),
+        'returnLocation' => $text($data['returnLocation'] ?? '', 50),
+        'returnToSameLocation' => ['checked' => $sameOn, 'value' => $sameOn ? 'on' : 'off'],
+        'pickUpDate' => $date($data['pickUpDate'] ?? []),
+        'returnDate' => $date($data['returnDate'] ?? []),
+    ];
+    $itinerary['days'] = days_between($itinerary['pickUpDate']['date'], $itinerary['returnDate']['date']);
+    return $itinerary;
+}
+
+/** Choose a vehicle; re-checks its discount against the itinerary. */
+function reservation_set_vehicle(array $reservation, array $vehicle): array
+{
+    $vehicle['imgSrc'] = vehicle_image_url($vehicle);
+    $reservation['vehicle'] = $vehicle;
+    if (isset($reservation['itinerary'])) {
+        $reservation['discount'] = vehicle_discount((int) $vehicle['id'], (int) ($reservation['itinerary']['days'] ?? 0));
+    }
+    return $reservation;
+}
+
+/**
+ * Handles one action from the booking page's script and returns the reservation to send back.
+ * Actions: itinerary, vehicle, add_add_on, remove_add_on, get_reservation, reset_reservation.
+ */
+function reservation_action(array $data): array
+{
+    $reservation = reservation_get();
+    if (isset($data['step']) && is_numeric($data['step'])) {
+        $reservation['step'] = (int) $data['step'];
+    }
+    $action = (string) ($data['action'] ?? '');
+
+    switch ($action) {
+        case 'itinerary':
+            $itinerary = itinerary_clean($data);
+            if ($itinerary === null) {
+                break;
+            }
+            $reservation['itinerary'] = $itinerary;
+            if (isset($reservation['vehicle'])) {
+                $reservation['discount'] = vehicle_discount((int) $reservation['vehicle']['id'], $itinerary['days']);
+            }
+            break;
+
+        case 'vehicle':
+            $vehicle = vehicle_find((int) ($data['id'] ?? 0));
+            if ($vehicle !== null) {
+                $reservation = reservation_set_vehicle($reservation, $vehicle);
+            }
+            break;
+
+        case 'add_add_on':
+            $addOn = add_on_find((int) ($data['id'] ?? 0));
+            if ($addOn !== null) {
+                $reservation['add_ons'][(int) $addOn['id']] = $addOn;
+                ksort($reservation['add_ons']);
+            }
+            break;
+
+        case 'remove_add_on':
+            unset($reservation['add_ons'][(int) ($data['id'] ?? 0)]);
+            break;
+
+        case 'reset_reservation':
+            reservation_reset();
+            return [];
+    }
+
+    reservation_put($reservation);
+    return $reservation;
+}
+
+/** Works out which step /reservation opens on (as the original site did) and stores it. */
+function reservation_step(array $reservation, string $requestedStep): array
+{
+    $hasVehicleOrAddOns = isset($reservation['vehicle']) || isset($reservation['add_ons']);
+    if (isset($reservation['itinerary'])) {
+        $reservation['step'] = $hasVehicleOrAddOns ? 3 : 2;
+    } elseif ($hasVehicleOrAddOns) {
+        $reservation['step'] = isset($reservation['vehicle']) && count($reservation['add_ons'] ?? []) > 0 ? 3 : 1;
+    } elseif ($requestedStep !== '' && ctype_digit($requestedStep)) {
+        $reservation['step'] = (int) $requestedStep;
+    } else {
+        $reservation['step'] = 1;
+    }
+    return $reservation;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The price summary box (app/partials/reservation-summary.php)
+
+/**
+ * Everything the summary box shows, for the reservation in progress.
+ * @return array<string, mixed>
+ */
+function summary_for_session(array $reservation, string $emptyName, string $emptyType): array
+{
+    $vehicle = $reservation['vehicle'] ?? null;
+    $discount = $reservation['discount'] ?? null;
+    $addOns = count($reservation['add_ons'] ?? []) > 0 ? $reservation['add_ons'] : null;
+    $summary = [
+        'changeButton' => true,
+        'name' => $emptyName,
+        'type' => $emptyType,
+        'image' => null,
+        'rate' => null,
+        'addOns' => null,
+        'total' => '--',
+    ];
+
+    $total = null;
+    $days = 1;
+    if ($vehicle !== null) {
+        $dayPrice = vehicle_day_price($vehicle, $discount);
+        $days = isset($reservation['itinerary']) ? (int) ($reservation['itinerary']['days'] ?? 1) : 1;
+        $summary['name'] = $vehicle['name'];
+        $summary['type'] = $vehicle['type'] . ' - USD$' . $vehicle['insurance'] . '/day Insurance';
+        $summary['image'] = $vehicle['imgSrc'] ?? vehicle_image_url($vehicle);
+        $summary['rate'] = [
+            'days' => $days,
+            'rate' => price_string($dayPrice),
+            'discounted' => $discount !== null,
+            'subtotal' => price_string($dayPrice, $days),
+        ];
+        $total = $dayPrice * $days;
+    }
+    if ($addOns !== null) {
+        $addOnDays = (int) ($reservation['itinerary']['days'] ?? 1);
+        $summary['addOns'] = summary_add_on_rows($addOns, $summary['rate']['days'] ?? '', $addOnDays, $vehicle);
+        $total = ($total ?? 0) + $summary['addOns']['subtotal'];
+    }
+    if ($total !== null) {
+        $summary['total'] = price_string($total);
+    }
+    return $summary;
+}
+
+/** The summary box for a placed order (the confirmation page). */
+function summary_for_order(array $order, array $vehicle, array $addOns): array
+{
+    $days = (int) $order['days'];
+    $discount = vehicle_discount((int) $vehicle['id'], $days);
+    $dayPrice = vehicle_day_price($vehicle, $discount);
+    $hasInsurance = false;
+    foreach ($addOns as $addOn) {
+        $hasInsurance = $hasInsurance || is_collision_insurance($addOn);
+    }
+    $rows = $addOns !== [] ? summary_add_on_rows($addOns, $days, $days, $vehicle) : null;
+    return [
+        'changeButton' => false,
+        'name' => $vehicle['name'],
+        'type' => $vehicle['type'] . ($hasInsurance ? ' - USD$' . $vehicle['insurance'] . '/day Insurance' : ''),
+        'image' => vehicle_image_url($vehicle),
+        'rate' => [
+            'days' => $days,
+            'rate' => price_string($dayPrice),
+            'discounted' => $discount !== null,
+            'subtotal' => price_string($dayPrice, $days),
+        ],
+        'addOns' => $rows,
+        'total' => price_string($dayPrice * $days + ($rows['subtotal'] ?? 0)),
+    ];
+}
+
+/** @return array{rows: list<array{id: int, line: string, rate: string, subtotal: string}>, subtotal: int} */
+function summary_add_on_rows(array $addOns, int|string $lineDays, int $days, ?array $vehicle): array
+{
+    $rows = [];
+    foreach ($addOns as $addOn) {
+        $rows[] = [
+            'id' => (int) $addOn['id'],
+            'line' => add_on_line($addOn, $lineDays),
+            'rate' => price_string(add_on_rate($addOn, $vehicle)),
+            'subtotal' => price_string(add_on_total($addOn, $days, $vehicle)),
+        ];
+    }
+    return ['rows' => $rows, 'subtotal' => add_ons_total($addOns, $days, $vehicle)];
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Placing the request
+
+const CUSTOMER_FIELDS = [
+    // form field => [column, required, max length]
+    'first-name' => ['first_name', true, 50],
+    'last-name' => ['last_name', true, 50],
+    'driver-license' => ['driver_license', false, 50],
+    'hotel' => ['hotel', false, 50],
+    'country-region' => ['country_or_region', true, 50],
+    'street' => ['street', true, 100],
+    'town-city' => ['town_or_city', true, 50],
+    'state-county' => ['state_or_county', false, 50],
+    'phone' => ['phone', true, 20],
+    'email' => ['email', true, 100],
+];
+
+/**
+ * Cleans the "Final Details" form. Returns [customer columns, null] or [null, error message].
+ * @return array{0: ?array<string, ?string>, 1: ?string}
+ */
+function customer_from_form(array $data): array
+{
+    $customer = [];
+    foreach (CUSTOMER_FIELDS as $field => [$column, $required, $max]) {
+        $value = is_scalar($data[$field] ?? null) ? trim((string) $data[$field]) : '';
+        if ($required && $value === '') {
+            return [null, 'Please fill in all the required fields.'];
+        }
+        $customer[$column] = $value === '' ? null : mb_substr($value, 0, $max);
+    }
+    if (!Mail::isEmail((string) $customer['email'])) {
+        return [null, 'Please enter a valid email address.'];
+    }
+    return [$customer, null];
+}
+
+/**
+ * Saves the order request, emails the customer and the office, and returns the order's key.
+ * Returns [key, null] or [null, error message].
+ * @return array{0: ?string, 1: ?string}
+ */
+function reservation_place(array $reservation, array $customer): array
+{
+    $itinerary = $reservation['itinerary'] ?? null;
+    $vehicle = isset($reservation['vehicle']['id']) ? vehicle_find((int) $reservation['vehicle']['id']) : null;
+    if ($itinerary === null) {
+        return [null, 'Please complete the itinerary section of the booking before submitting.'];
+    }
+    if ($vehicle === null) {
+        return [null, 'Please complete the vehicle selection section of the booking before submitting.'];
+    }
+
+    // Prices come from the database, never from the browser.
+    $days = max(1, (int) ($itinerary['days'] ?? 1));
+    $addOns = [];
+    foreach (array_keys($reservation['add_ons'] ?? []) as $id) {
+        if (($addOn = add_on_find((int) $id)) !== null) {
+            $addOns[(int) $addOn['id']] = $addOn;
         }
     }
+    $discount = vehicle_discount((int) $vehicle['id'], $days);
+    $vehicleSubtotal = vehicle_day_price($vehicle, $discount) * $days;
+    $subtotal = $vehicleSubtotal + add_ons_total($addOns, $days, $vehicle);
 
-    foreach ($insurance_strings_arr as $key => $insurance_str) {
-        $add_on_str .= "<br><br><b>{$key}</b>: <i>{$insurance_str}</i>";
+    $key = Db::transaction(static function () use ($customer, $itinerary, $vehicle, $addOns, $days, $subtotal): string {
+        Db::exec(
+            'INSERT INTO contact_info (first_name, last_name, driver_license, hotel, country_or_region, street,
+                town_or_city, state_or_county, phone, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            array_values($customer)
+        );
+        $contactId = Db::insertId();
+        do {
+            $key = order_key();
+        } while (Db::value('SELECT id FROM order_requests WHERE `key` = ?', [$key]) !== null);
+        Db::exec(
+            'INSERT INTO order_requests (`key`, pick_up, drop_off, pick_up_location, drop_off_location, confirmed,
+                contact_info_id, sub_total, car_id, days) VALUES (?, FROM_UNIXTIME(?), FROM_UNIXTIME(?), ?, ?, 0, ?, ?, ?, ?)',
+            [
+                $key, intdiv((int) $itinerary['pickUpDate']['ts'], 1000), intdiv((int) $itinerary['returnDate']['ts'], 1000),
+                $itinerary['pickUpLocation'], $itinerary['returnLocation'], $contactId, $subtotal, (int) $vehicle['id'], $days,
+            ]
+        );
+        $orderId = Db::insertId();
+        foreach (array_keys($addOns) as $addOnId) {
+            Db::exec('INSERT INTO order_request_add_ons (order_request_id, add_on_id) VALUES (?, ?)', [$orderId, $addOnId]);
+        }
+        return $key;
+    });
+
+    $order = Db::one('SELECT * FROM order_requests WHERE `key` = ?', [$key]);
+    $email = [
+        'order' => $order,
+        'customer' => $customer,
+        'vehicle' => $vehicle,
+        'addOns' => $addOns,
+        'itinerary' => $itinerary,
+        'days' => $days,
+        'vehicleSubtotal' => $vehicleSubtotal,
+        'subtotal' => $subtotal,
+        'link' => url('/confirmation?key=' . rawurlencode($key)),
+    ];
+    $subject = 'Car Rental Request at ' . Config::get('app.name');
+    Mail::send((string) $customer['email'], $subject, View::render(BASE_PATH . '/app/partials/emails/booking.php', $email + ['forOffice' => false]));
+    $office = notify_addresses('bookings');
+    if ($office !== []) {
+        Mail::send($office, $subject, View::render(BASE_PATH . '/app/partials/emails/booking.php', $email + ['forOffice' => true]), replyTo: (string) $customer['email']);
     }
-
-    return $add_on_str;
+    return [$key, null];
 }
 
-function getDifferenceInDays($pickUpDate, $returnDate)
-{
-    $start = new DateTime($pickUpDate);
-    $end = new DateTime($returnDate);
-
-    // Set the time to midnight for both dates to count full days
-    $start->setTime(0, 0);
-    $end->setTime(0, 0);
-
-    // Calculate the difference in days
-    $diff = $start->diff($end);
-
-    // Return the number of days plus one to include the pickup day
-    return $diff->days;
-}
-
-function makePriceString($rate, $days = 1, $currency = "USD")
-{
-    if (!isset($rate)) $rate = 0;
-    // Currency can only be USD or EC
-    if ($currency !== "USD" && $currency !== "EC") $currency = "USD";
-    return '$' . $currency . ((int)$rate * $days);
-}
-
-function generateRandomKey($length = 24)
+/** 24 random letters and digits: the order's private link. */
+function order_key(int $length = 24): string
 {
     $characters = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
     $key = '';
@@ -56,237 +431,55 @@ function generateRandomKey($length = 24)
     return $key;
 }
 
-function respond($res)
+/** @return array{order: array, vehicle: array, addOns: list<array>, contact: array}|null */
+function order_by_key(string $key): ?array
 {
-    echo json_encode($res);
-    die();
-}
-
-function getNameTdStr($add_on, $days)
-{
-    $name_td_str = "1 x {$add_on['name']}";
-    if ($add_on['fixed_price'] !== "1") $name_td_str .= " for $days day(s)";
-    return $name_td_str;
-}
-
-function getAddOnCostForTotalDays($add_on, $days = 1, $vehicle = null)
-{
-    $new_cost = (int)$add_on['cost'];
-    if ($add_on['name'] === "Collision Insurance") {
-        if (isset($vehicle)) {
-            $new_cost = (int)$vehicle['insurance'] * $days;
-        } else {
-            $new_cost = 0;
-        }
+    if ($key === '' || strlen($key) > 100) {
+        return null;
     }
-    return $new_cost;
-}
-
-function getAddOnsSubTotal($add_ons = null, $days = null, $itinerary = null, $vehicle = null)
-{
-    $sub_total = 0;
-    if (isset($add_ons)) {
-        if (!isset($days)) {
-            $days = 1;
-            if (isset($itinerary)) {
-                $days = getDifferenceInDays($itinerary['pickUpDate']['date'], $itinerary['returnDate']['date']);
-            }
-        }
-
-        foreach ($add_ons as $add_on) {
-            $sub_total += getAddOnCostForTotalDays($add_on, $days, $vehicle);
-        }
+    $order = Db::one('SELECT * FROM order_requests WHERE `key` = ?', [$key]);
+    if ($order === null) {
+        return null;
     }
-
-    return $sub_total;
+    return [
+        'order' => $order,
+        'vehicle' => vehicle_find((int) $order['car_id']) ?? [],
+        'addOns' => Db::all(
+            'SELECT a.* FROM order_request_add_ons o JOIN add_ons a ON a.id = o.add_on_id WHERE o.order_request_id = ? ORDER BY o.id',
+            [(int) $order['id']]
+        ),
+        'contact' => Db::one('SELECT * FROM contact_info WHERE id = ?', [(int) $order['contact_info_id']]) ?? [],
+    ];
 }
 
-function handleSendEmail($email_str = "", $body = "", $reply_to = "")
+/** Addresses from config notify.<which> (comma-separated in .env). @return list<string> */
+function notify_addresses(string $which): array
 {
-    $headers  = "From: bookings@sunreefrentals.com\r\n";
-    if (strlen($reply_to) > 0) $headers .= "Reply-To: $reply_to\r\n";
-    $headers .= "MIME-Version: 1.0\r\n";
-    $headers .= "Content-type: text/html; charset=iso-8859-1\r\n";
-    $subject = "Car Rental Request at Sun Reef Rentals";
-
-    return mail($email_str, $subject, $body, $headers);
+    $list = array_map('trim', explode(',', (string) Config::get('notify.' . $which, '')));
+    return array_values(array_filter($list, [Mail::class, 'isEmail']));
 }
 
-function generateAddress($first_name, $last_name, $country_region, $street, $town_city, $state_county, $phone, $email)
+// ---------------------------------------------------------------------------------------------------------
+// Contact form
+
+/** Returns null when sent, or an error message. */
+function contact_send(array $data): ?string
 {
-    return "{$first_name} {$last_name}<br>{$street}<br>{$town_city}, {$state_county}<br>{$country_region}<br><a href=\"tel:{$phone}\" style=\"color:#d4a32a;font-weight:normal;text-decoration:underline\" target=\"_blank\">{$phone}</a><br><a href=\"mailto:$email\" target=\"_blank\">{$email}</a>";
-}
-
-function generateEmailBody($hotel, $first_name, $last_name, $country_region, $street, $town_city, $state_county, $phone, $email, $order_request_id, $vehicle, $add_ons, $itinerary, $days, $sub_total, $timestamp, $key, $vehicle_subtotal, $is_admin_email = false)
-{
-    $fontFamily = 'font-family:"Helvetica Neue",Helvetica,Roboto,Arial,sans-serif;';
-
-    $add_ons_rows = "";
-
-    foreach ($add_ons as $add_on) {
-        $add_on_cost = getAddOnCostForTotalDays($add_on, $days, $vehicle);
-        $quantity = $add_on['fixed_price'] !== "1" ? $days : 1;
-        $add_ons_rows .= '<tr>
-            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;word-wrap:break-word">' . $add_on['name'] . '</td>
-            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;font-family:Helvetica,Roboto,Arial,sans-serif">' . $quantity . '</td>
-            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;font-family:Helvetica,Roboto,Arial,sans-serif">
-                <span><u></u>USD<span>$</span>' . $add_on_cost . '<u></u></span>
-            </td>
-        </tr>';
+    $field = static fn (string $k, int $max): string => is_scalar($data[$k] ?? null) ? mb_substr(trim((string) $data[$k]), 0, $max) : '';
+    $name = $field('name', 100);
+    $email = $field('email', 100);
+    $message = $field('message', 5000);
+    if ($name === '' || $message === '' || !Mail::isEmail($email)) {
+        return 'Please fill in your name, a valid email address and your message.';
     }
-
-    if (is_null($hotel)) $hotel = "<i>Not provided</i>";
-
-    $intro = '<p style="margin:0 0 16px">Hi ' . $first_name . ' ' . $last_name . ',</p>
-    <p style="margin:0 0 16px">Just to let you know - we\'ve received your order #' . $order_request_id . ', and it is now being processed.</p>
-    <p style="margin:0 0 16px">Pay with cash or card when you pick-up your vehicle.</p>';
-
-    if ($is_admin_email) {
-        $intro = '<p style="margin:0 0 16px">Hi Shaquan,</p>
-        <p style="margin:0 0 16px">Just to let you know, ' . $first_name . ' ' . $last_name . ' has just put in an order request.</p>
-        <p style="margin:0 0 16px">The client\'s email address is ' . $email . '</p>
-        <p style="margin:0 0 16px">Below are the details of the order:</p>';
+    $to = notify_addresses('contact');
+    if ($to === []) {
+        error_log('Contact form: CONTACT_EMAIL is not set');
+        return 'Sorry, the message could not be sent. Please call or email us instead.';
     }
-
-    $body = '
-        <div style="background-color:#f7f7f7;margin:0;padding:70px 0;width:100%">
-            <table border="0" cellpadding="0" cellspacing="0" width="600" style="background-color:#ffffff;border:1px solid #dedede;border-radius:3px;margin: auto;">
-                <tbody>
-                    <tr>
-                        <td align="center" valign="top">
-                            <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color:#d4a32a;color:#ffffff;border-bottom:0;font-weight:bold;line-height:100%;vertical-align:middle;' . $fontFamily . 'border-radius:3px 3px 0 0">
-                                <tbody>
-                                    <tr>
-                                        <td style="padding:36px 48px;display:block">
-                                            <h1 style="' . $fontFamily . 'font-size:30px;font-weight:300;line-height:150%;margin:0;text-align:center;color:#ffffff;background-color:inherit">Thank you for your rental request</h1>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </td>
-                    </tr>
-                    <tr>
-                        <td align="center" valign="top">
-                            <table border="0" cellpadding="0" cellspacing="0" width="600">
-                                <tbody>
-                                    <tr>
-                                        <td valign="top" style="background-color:#ffffff">
-                                            <table border="0" cellpadding="20" cellspacing="0" width="100%">
-                                                <tbody>
-                                                    <tr>
-                                                        <td valign="top" style="padding:48px 48px 32px">
-                                                            <div style="color:#636363;' . $fontFamily . 'font-size:14px;line-height:150%;text-align:left">
-                                                                ' . $intro . '
-                                                                <h2 style="color:#d4a32a;display:block;' . $fontFamily . 'font-size:18px;font-weight:bold;line-height:130%;margin:0 0 18px;text-align:left">Order #' . $order_request_id . ' (<time datetime="' . gmdate("Y-m-d\TH:i:s\+00:00", $timestamp) . '">' . (date("F d, Y", $timestamp)) . '</time>)</h2>
-                                                                <table cellspacing="0" cellpadding="6" border="1" style="color:#636363;border:1px solid #e5e5e5;vertical-align:middle;width:100%;font-family:\"Helvetica Neue\"Helvetica,Roboto,Arial,sans-serif">
-                                                                    <thead>
-                                                                        <tr>
-                                                                            <th scope="col" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Product</th>
-                                                                            <th scope="col" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Quantity</th>
-                                                                            <th scope="col" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Price</th>
-                                                                        </tr>
-                                                                    </thead>
-                                                                    <tbody>
-                                                                        <tr>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;word-wrap:break-word">' . $vehicle['name'] . '</td>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;font-family:Helvetica,Roboto,Arial,sans-serif">' . $days . ' days</td>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;padding:12px;text-align:left;vertical-align:middle;font-family:Helvetica,Roboto,Arial,sans-serif">
-                                                                                <span><u></u>USD<span>$</span>' . $vehicle_subtotal . '<u></u></span>
-                                                                            </td>
-                                                                        </tr>
-                                                                        ' . $add_ons_rows . '
-                                                                    </tbody>
-                                                                    <tfoot>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Hotel</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">' . $hotel . '</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Pickup date</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">' . $itinerary['pickUpDate']['altValue'] . '</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Pickup location</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">' . $itinerary['pickUpLocation'] . '</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Return date</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">' . $itinerary['returnDate']['altValue'] . '</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Return location</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">' . $itinerary['returnLocation'] . '</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left;border-top-width:4px">Subtotal</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left;border-top-width:4px"><span><u></u>USD<span>$</span>' . $sub_total . '<u></u></span></td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Payment method</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Pay at Pickup</td>
-                                                                        </tr>
-                                                                        <tr>
-                                                                            <th scope="row" colspan="2" style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left">Total</th>
-                                                                            <td style="' . $fontFamily . 'color:#636363;border:1px solid #e5e5e5;vertical-align:middle;padding:12px;text-align:left"><span><u></u>USD<span>$</span>' . $sub_total . '<u></u></span></td>
-                                                                        </tr>
-                                                                    </tfoot>
-                                                                </table>
-                                                                <table cellspacing="0" cellpadding="0" border="0" style="width:100%;vertical-align:top;padding:0">
-                                                                    <tbody>
-                                                                        <tr>
-                                                                            <td valign="top" width="50%" style="text-align:left;' . $fontFamily . 'border:0;padding:0">
-                                                                                <h2 style="color:#d4a32a;display:block;' . $fontFamily . 'font-size:18px;font-weight:bold;line-height:130%;margin:18px 0;text-align:left">Billing address</h2>
-
-                                                                                <address style="' . $fontFamily . 'padding:12px;color:#636363;border:1px solid #e5e5e5">' . generateAddress($first_name, $last_name, $country_region, $street, $town_city, $state_county, $phone, $email) . ' </address>
-                                                                            </td>
-                                                                        </tr>
-                                                                    </tbody>
-                                                                </table>
-                                                                <h2 style="text-align: center;margin: 40px auto 0;">Click below to view your full reservation!</h2>
-                                                                <a href="https://www.sunreefrentals.com/confirmation/?key=' . $key . '" style="width: max-content;padding: 12px;margin: 40px auto;font-weight: 800;font-size: 18px;letter-spacing: 0.5px;border: solid 1px #d4a32a;border-radius: 6px;display: block;color: black !important;text-decoration: none !important;box-shadow: 0 0 10px 1px #d4a32a50;">' . $key . '</a>
-                                                                <p style="margin:20px 0;text-align:center;line-height: 1.5;font-size: 14px;">Link not working? Copy and paste the following url into your browser to view your full rental summary on our website Can\'t wait to see you on the roads!</p>
-                                                                <p style="text-align:center;margin-bottom: 40px;"><strong>https://www.sunreefrentals.com/confirmation/?key=' . $key . '</strong></p>
-                                                                <p style="margin:0 0 16px;text-align: center;">Thanks for using <a href="https://www.sunreefrentals.com/" target="_blank">www.sunreefrentals.com</a>!</p>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-            <table border="0" cellpadding="0" cellspacing="0" height="100%" width="100%">
-                <tbody>
-                    <tr>
-                        <td align="center" valign="top">
-                            <table border="0" cellpadding="10" cellspacing="0" width="600">
-                                <tbody>
-                                    <tr>
-                                        <td valign="top" style="padding:0;border-radius:6px">
-                                            <table border="0" cellpadding="10" cellspacing="0" width="100%">
-                                                <tbody>
-                                                    <tr>
-                                                        <td colspan="2" valign="middle" style="border-radius:6px;border:0;color:#8a8a8a;' . $fontFamily . 'font-size:12px;line-height:150%;text-align:center;padding:24px 0">
-                                                            <p style="margin:0 0 16px">Sun Reef Rentals</p>
-                                                        </td>
-                                                    </tr>
-                                                </tbody>
-                                            </table>
-                                        </td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
-    ';
-
-    return $body;
+    $site = (string) Config::get('app.name');
+    $html = View::render(BASE_PATH . '/app/partials/emails/contact.php', compact('site', 'name', 'email', 'message'));
+    return Mail::send($to, "Someone Has Contacted You From $site Website", $html, replyTo: $email)
+        ? null
+        : 'Sorry, the message could not be sent. Please call or email us instead.';
 }

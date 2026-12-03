@@ -1,30 +1,31 @@
 <?php
-
-include_once 'includes/env.php';
-
-$title_override = "Affordable Antigua Car Rental for Your Perfect Island Adventure";
+/** Home page. @var list<array<string, mixed>> $vehicles (from app/routes.php) */
+$company = (string) Core\Config::get('app.name');
 $page = "index";
-$description = "$company_name offers affordable, well-maintained vehicles. Enjoy online booking and exceptional customer service. Rent a car in Antigua today!";
-$structured_data = [
+$path = "/";
+$title = "Affordable Antigua Car Rental for Your Perfect Island Adventure";
+$description = "$company offers affordable, well-maintained vehicles. Enjoy online booking and exceptional customer service. Rent a car in Antigua today!";
+$showTestimonials = false; // the testimonials section below is switched off
+$structuredData = [
     [
         "@context" => "https://schema.org",
         "@type" => "WebPage",
-        "name" => $company_name,
+        "name" => $company,
         "description" => $description,
-        "url" => "https://$www_domain/",
+        "url" => url('/'),
         "publisher" => [
             "@type" => "Organization",
-            "name" => $company_name,
-            "logo" => "https://$www_domain/assets/images/logo.avif"
+            "name" => $company,
+            "logo" => url('/assets/img/logo.avif')
         ]
     ],
     [
         "@context" => "https://schema.org",
         "@type" => "LocalBusiness",
-        "name" => $company_name,
+        "name" => $company,
         "description" => "Rent affordable and well-maintained cars in Antigua and Barbuda.",
-        "image" => "https://$www_domain/logo.avif",
-        "url" => "https://$www_domain/",
+        "image" => url('/assets/img/logo.avif'),
+        "url" => url('/'),
         "address" => [
             "@type" => "PostalAddress",
             "streetAddress" => "Herbert's road",
@@ -43,23 +44,7 @@ $structured_data = [
         "openingHours" => "Mo-Su 08:00-18:00"
     ]
 ];
-
-include_once 'includes/header.php';
-
-$vehicles_arr = [];
-
-$query = "SELECT * FROM vehicles WHERE landing_order IS NOT NULL ORDER BY landing_order ASC";
-$result = mysqli_query($con, $query);
-while ($row = mysqli_fetch_assoc($result)) $vehicles_arr[$row['id']] = $row;
-
-$query = "SELECT * FROM vehicle_discounts";
-$result = mysqli_query($con, $query);
-while ($row = mysqli_fetch_assoc($result)) {
-    if ($vehicles_arr[$row['vehicle_id']]) {
-        $vehicles_arr[$row['vehicle_id']]['discount_days'] = $row['days'];
-    };
-}
-
+include __DIR__ . '/../partials/header.php';
 ?>
 
 <section id="intro-section">
@@ -94,7 +79,7 @@ while ($row = mysqli_fetch_assoc($result)) {
             </div>
 
             <h2>RETURN</h2>
-            <div class="custom-select return form-input" style="display: none;">
+            <div class="custom-select return form-input is-hidden">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--Font Awesome Free 6.5.2 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.-->
                     <path d="M215.7 499.2C267 435 384 279.4 384 192C384 86 298 0 192 0S0 86 0 192c0 87.4 117 243 168.3 307.2c12.3 15.3 35.1 15.3 47.4 0zM192 128a64 64 0 1 1 0 128 64 64 0 1 1 0-128z" />
                 </svg>
@@ -160,7 +145,7 @@ while ($row = mysqli_fetch_assoc($result)) {
                 </div>
                 <div class="feature-info">
                     <h2>Outstanding Service</h2>
-                    <p>At <?php echo $company_name; ?>, we're dedicated to delivering a service experience that surpasses expectations. Our approach is rooted in honesty, professionalism, and a warm, friendly demeanor towards all our clients. We prioritize your user experience, understanding that the most powerful endorsement comes from satisfied customers sharing their positive experiences through word-of-mouth.</p>
+                    <p>At <?= e($company) ?>, we're dedicated to delivering a service experience that surpasses expectations. Our approach is rooted in honesty, professionalism, and a warm, friendly demeanor towards all our clients. We prioritize your user experience, understanding that the most powerful endorsement comes from satisfied customers sharing their positive experiences through word-of-mouth.</p>
                 </div>
             </div>
             <div class="feature-container">
@@ -204,18 +189,18 @@ while ($row = mysqli_fetch_assoc($result)) {
 <section id="landing-cars-section">
     <div class="inner">
         <div id="cars">
-            <?php foreach ($vehicles_arr as $vehicle) { ?>
-                <a class="car-container" href="/reservation/?vehicle_id=<?php echo $vehicle['id']; ?>">
+            <?php foreach ($vehicles as $vehicle) { ?>
+                <a class="car-container" href="/reservation?vehicle_id=<?= e($vehicle['id']) ?>">
                     <div class="overlay">
                         <div></div>
                     </div>
                     <div class="top">
                         <div class="left">
-                            <h2><?php echo $vehicle['name']; ?></h2>
-                            <h3><?php echo $vehicle['type']; ?></h3>
+                            <h2><?= e($vehicle['name']) ?></h2>
+                            <h3><?= e($vehicle['type']) ?></h3>
                             <div>
                                 <span>FROM</span>
-                                <span>USD$<?php echo $vehicle['base_price_USD']; ?><span style="font-size: 15px;">/</span></span>
+                                <span>USD$<?= e($vehicle['base_price_USD']) ?><span class="price-slash">/</span></span>
                                 <span>DAY</span>
                             </div>
                         </div>
@@ -224,14 +209,14 @@ while ($row = mysqli_fetch_assoc($result)) {
                                 <svg height="800px" width="800px" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240.235 240.235" xml:space="preserve">
                                     <path d="M211.744,6.089C208.081,2.163,203.03,0,197.52,0h-15.143c-11.16,0-21.811,8.942-23.74,19.934l-0.955,5.436  c-0.96,5.47,0.332,10.651,3.639,14.589c3.307,3.938,8.186,6.106,13.74,6.106h19.561c2.714,0,5.339-0.542,7.778-1.504l-2.079,17.761  c-2.001-0.841-4.198-1.289-6.507-1.289h-22.318c-9.561,0-18.952,7.609-20.936,16.961l-19.732,93.027l-93.099-6.69  c-5.031-0.36-9.231,1.345-11.835,4.693c-2.439,3.136-3.152,7.343-2.009,11.847l10.824,42.618  c2.345,9.233,12.004,16.746,21.53,16.746h78.049h1.191h39.729c9.653,0,18.336-7.811,19.354-17.411l15.272-143.981  c0.087-0.823,0.097-1.634,0.069-2.437l5.227-44.648c0.738-1.923,1.207-3.967,1.354-6.087l0.346-4.97  C217.214,15.205,215.407,10.016,211.744,6.089z" />
                                 </svg>
-                                <span><?php echo $vehicle['people']; ?> Seats</span>
+                                <span><?= e($vehicle['people']) ?> Seats</span>
                             </div>
                             <?php if ($vehicle['bags'] > 0) { ?>
                                 <div>
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--!Font Awesome Free 6.6.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free Copyright 2024 Fonticons, Inc.-->
                                         <path d="M184 48l144 0c4.4 0 8 3.6 8 8l0 40L176 96l0-40c0-4.4 3.6-8 8-8zm-56 8l0 40L64 96C28.7 96 0 124.7 0 160l0 96 192 0 128 0 192 0 0-96c0-35.3-28.7-64-64-64l-64 0 0-40c0-30.9-25.1-56-56-56L184 0c-30.9 0-56 25.1-56 56zM512 288l-192 0 0 32c0 17.7-14.3 32-32 32l-64 0c-17.7 0-32-14.3-32-32l0-32L0 288 0 416c0 35.3 28.7 64 64 64l384 0c35.3 0 64-28.7 64-64l0-128z" />
                                     </svg>
-                                    <span><?php echo $vehicle['bags']; ?> Bags</span>
+                                    <span><?= e($vehicle['bags']) ?> Bags</span>
                                 </div>
                             <?php } ?>
                             <div>
@@ -244,7 +229,7 @@ while ($row = mysqli_fetch_assoc($result)) {
                                     </defs>
                                     <path d="M19,2H12.41A2,2,0,0,0,11,2.59l-7.71,7.7A1,1,0,0,0,3,11v4.13a2,2,0,0,0,1.72,2l2.06.3A5.11,5.11,0,0,1,11,21.24,1,1,0,0,0,12,22h7a2,2,0,0,0,2-2V4A2,2,0,0,0,19,2Zm0,8H6.41l6-6H19Z" mask="url(#doorMask)"></path>
                                 </svg>
-                                <span><?php echo $vehicle['doors']; ?> Doors</span>
+                                <span><?= e($vehicle['doors']) ?> Doors</span>
                             </div>
                             <?php if ($vehicle['4wd']) { ?>
                                 <div>
@@ -265,19 +250,16 @@ while ($row = mysqli_fetch_assoc($result)) {
                         </div>
                     </div>
                     <div class="bottom">
-                        <img loading="lazy" src="/assets/images/vehicles/<?php echo $vehicle['slug']; ?>.avif" alt="<?php echo $vehicle['name']; ?> thumbnail">
+                        <img loading="lazy" src="<?= e(vehicle_image_url($vehicle)) ?>" alt="<?= e($vehicle['name']) ?> thumbnail">
                     </div>
-                    <?php if ($vehicle['has_discount'] === true) { ?>
-                        <div class="discount-text"><?php echo $vehicle['discount_days']; ?>+ days are discounted</div>
-                    <?php } ?>
                 </a>
             <?php } ?>
         </div>
-        <a href="/reservation/">BOOK NOW</a>
+        <a href="/reservation">BOOK NOW</a>
     </div>
 </section>
 
-<?php if ($show_testimonials) { ?>
+<?php if ($showTestimonials) { ?>
     <section id="testimonial-section">
         <div class="inner">
             <div id="testimonials">
@@ -322,4 +304,4 @@ while ($row = mysqli_fetch_assoc($result)) {
     </section>
 <?php } ?>
 
-<?php include_once 'includes/footer.php' ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

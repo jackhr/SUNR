@@ -1,12 +1,14 @@
 <?php
 
-include_once '../includes/env.php';
+$company = (string) Core\Config::get('app.name');
 
-$title_override = "FAQs About $company_name in Antigua - Your Questions Answered";
+$title = "FAQs About $company in Antigua - Your Questions Answered";
 $page = "faq";
-$description = "Frequently asked questions about $company_name. Find answers to common questions about our services, vehicles, rental requirements, insurance and more.";
+$path = "/faq";
+$styles = ["faq"];
+$description = "Frequently asked questions about $company. Find answers to common questions about our services, vehicles, rental requirements, insurance and more.";
 
-$structured_data = [
+$structuredData = [
     [
         "@context" => "https://schema.org",
         "@type" => "FAQPage",
@@ -24,7 +26,7 @@ $structured_data = [
                 "name" => "Will there be a fee if I have to cancel my reservation?",
                 "acceptedAnswer" => [
                     "@type" => "Answer",
-                    "text" => "No, provided that $company_name has not dispatched a vehicle at the time you cancel."
+                    "text" => "No, provided that $company has not dispatched a vehicle at the time you cancel."
                 ]
             ],
             [
@@ -32,7 +34,7 @@ $structured_data = [
                 "name" => "When does the rental time start and stop?",
                 "acceptedAnswer" => [
                     "@type" => "Answer",
-                    "text" => "The start time of the rental period shall be at the actual delivery and acceptance by the individual of the vehicle. The ending time shall be at the end of rental time period. $company_name will make prior arrangements for pick ups and drop offs at locations most convenient for you."
+                    "text" => "The start time of the rental period shall be at the actual delivery and acceptance by the individual of the vehicle. The ending time shall be at the end of rental time period. $company will make prior arrangements for pick ups and drop offs at locations most convenient for you."
                 ]
             ],
             [
@@ -111,7 +113,7 @@ $structured_data = [
     ]
 ];
 
-include_once '../includes/header.php';
+include __DIR__ . '/../partials/header.php';
 
 ?>
 
@@ -138,14 +140,14 @@ include_once '../includes/header.php';
                     <div class="faq-toggle"></div>
                     <span class="faq-question">Will there be a fee if I have to cancel my reservation?</span>
                 </div>
-                <p class="faq-answer">No, provided that <?php echo $company_name; ?> has not dispatched a vehicle at the time you cancel.</p>
+                <p class="faq-answer">No, provided that <?= e($company) ?> has not dispatched a vehicle at the time you cancel.</p>
             </div>
             <div class="faq">
                 <div class="faq-top">
                     <div class="faq-toggle"></div>
                     <span class="faq-question">When does the rental time start and stop?</span>
                 </div>
-                <p class="faq-answer">The start time of the rental period shall be at the actual delivery and acceptance by the individual of the vehicle. The ending time shall be at the end of rental time period. <?php echo $company_name; ?> will make prior arrangements for pick ups and drop offs at locations most convenient for you.</p>
+                <p class="faq-answer">The start time of the rental period shall be at the actual delivery and acceptance by the individual of the vehicle. The ending time shall be at the end of rental time period. <?= e($company) ?> will make prior arrangements for pick ups and drop offs at locations most convenient for you.</p>
             </div>
             <div class="faq">
                 <div class="faq-top">
@@ -215,4 +217,4 @@ include_once '../includes/header.php';
 </section>
 
 
-<?php include_once '../includes/footer.php'; ?>
+<?php include __DIR__ . '/../partials/footer.php'; ?>

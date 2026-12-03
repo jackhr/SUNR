@@ -1,0 +1,11 @@
+{
+  "name": "sun-reef-rentals",
+  "repo": "SUNR",
+  "domain": "sunreefrentals.com",
+  "staging_domain": "staging.sunreefrentals.com",
+  "cpanel_user": "",
+  "php": "8.3",
+  "database": true,
+  "admin": true,
+  "exceptions": []
+}

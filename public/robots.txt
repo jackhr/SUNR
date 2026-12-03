@@ -1,3 +1,4 @@
 User-agent: *
-Disallow: /includes/env.php
-Disallow: /archive%202024-06-17
+Disallow: /admin
+
+Sitemap: https://www.sunreefrentals.com/sitemap.xml

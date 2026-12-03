@@ -51,7 +51,7 @@ function generateRandomKey($length = 24)
     $characters = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ';
     $key = '';
     for ($i = 0; $i < $length; $i++) {
-        $key .= $characters[rand(0, strlen($characters) - 1)];
+        $key .= $characters[random_int(0, strlen($characters) - 1)];
     }
     return $key;
 }

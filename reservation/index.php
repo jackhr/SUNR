@@ -103,7 +103,7 @@ if (isset($_GET['itinerary'])) {
 }
 
 if (isset($_GET['vehicle_id'])) {
-    $vehicle_query = "SELECT * FROM vehicles WHERE id = {$_GET['vehicle_id']}";
+    $vehicle_query = "SELECT * FROM vehicles WHERE id = " . (int) $_GET['vehicle_id'];
     $vehicle_result = mysqli_query($con, $vehicle_query);
     $vehicle_response = mysqli_fetch_assoc($vehicle_result);
     $vehicle_response['imgSrc'] = "/assets/images/vehicles/{$vehicle_response['slug']}.avif";

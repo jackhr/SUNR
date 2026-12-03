@@ -75,8 +75,8 @@ try {
     $timestamp = time();
     $pick_up_ts = ((int)$itinerary['pickUpDate']['ts'] / 1000);
     $drop_off_ts = ((int)$itinerary['returnDate']['ts'] / 1000);
-    $pick_up_location = $itinerary['pickUpLocation'];
-    $drop_off_location = $itinerary['returnLocation'];
+    $pick_up_location = mysqli_real_escape_string($con, (string) $itinerary['pickUpLocation']);
+    $drop_off_location = mysqli_real_escape_string($con, (string) $itinerary['returnLocation']);
 
     // Insert contact info into database
     $contact_info_query = "INSERT INTO `contact_info` (`first_name`, `last_name`, `driver_license`, `hotel`, `country_or_region`, `street`, `town_or_city`, `state_or_county`, `phone`, `email`) VALUES ('{$first_name}', '{$last_name}', '{$driver_license}', {$hotel}, '{$country_region}', '{$street}', '{$town_city}', '{$state_county}', '{$phone}', '{$email}');";
@@ -93,13 +93,13 @@ try {
     }
 
     // Insert order request into database
-    $order_request_query = "INSERT INTO `order_requests` (`key`, `pick_up`, `drop_off`, `pick_up_location`, `drop_off_location`, `confirmed`, `contact_info_id`, `sub_total`, `car_id`, `days`) VALUES ('{$key}', FROM_UNIXTIME({$pick_up_ts}), FROM_UNIXTIME({$drop_off_ts}), '{$pick_up_location}', '{$drop_off_location}', 0, {$contact_info_id}, '{$sub_total}', {$vehicle['id']}, {$days});";
+    $order_request_query = "INSERT INTO `order_requests` (`key`, `pick_up`, `drop_off`, `pick_up_location`, `drop_off_location`, `confirmed`, `contact_info_id`, `sub_total`, `car_id`, `days`) VALUES ('{$key}', FROM_UNIXTIME(" . (float) $pick_up_ts . "), FROM_UNIXTIME(" . (float) $drop_off_ts . "), '{$pick_up_location}', '{$drop_off_location}', 0, {$contact_info_id}, '" . (float) $sub_total . "', " . (int) $vehicle['id'] . ", " . (int) $days . ");";
     $order_request_result = mysqli_query($con, $order_request_query);
     $order_request_id = mysqli_insert_id($con);
 
     // Relate relevant add ons to order request
     foreach ($add_ons as $add_on_id => $add_on) {
-        $order_request_add_on_query = "INSERT INTO `order_request_add_ons` (`order_request_id`, `add_on_id`) VALUES ({$order_request_id}, {$add_on_id});";
+        $order_request_add_on_query = "INSERT INTO `order_request_add_ons` (`order_request_id`, `add_on_id`) VALUES (" . (int) $order_request_id . ", " . (int) $add_on_id . ");";
         $order_request_add_on_result = mysqli_query($con, $order_request_add_on_query);
     }
 

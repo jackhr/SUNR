@@ -26,7 +26,7 @@ if ($data['action'] === 'itinerary') {
     $_SESSION['reservation']['itinerary']['days'] = $days;
 
     if (isset($_SESSION['reservation']['vehicle'])) {
-        $vehicle_discount_query = "SELECT * FROM vehicle_discounts WHERE vehicle_id = {$_SESSION['reservation']['vehicle']['id']} AND `days` <= $days ORDER BY `days` DESC LIMIT 1";
+        $vehicle_discount_query = "SELECT * FROM vehicle_discounts WHERE vehicle_id = " . (int) $_SESSION['reservation']['vehicle']['id'] . " AND `days` <= " . (int) $days . " ORDER BY `days` DESC LIMIT 1";
         $vehicle_discount_result = mysqli_query($con, $vehicle_discount_query);
         $discount = mysqli_fetch_assoc($vehicle_discount_result);
 

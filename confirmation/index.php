@@ -47,14 +47,15 @@ $structured_data = [
     ]
 ];
 
-$key = isset($_GET['key']) ? $_GET['key'] : null;
+$key = isset($_GET['key']) && is_string($_GET['key']) ? $_GET['key'] : null;
 $jack_testing = (isset($_GET['test']) && ($_GET['test'] == 'true'));
 
 if (isset($key)) {
     // Get the order request
-    $order_request_query = "SELECT * FROM order_requests WHERE `key` = '{$key}'";
-    $order_request_result = mysqli_query($con, $order_request_query);
-    $order_request = mysqli_fetch_assoc($order_request_result);
+    $stmt = $con->prepare("SELECT * FROM order_requests WHERE `key` = ?");
+    $stmt->bind_param('s', $key);
+    $stmt->execute();
+    $order_request = $stmt->get_result()->fetch_assoc();
 }
 
 if (isset($order_request)) {
@@ -269,7 +270,7 @@ include_once '../includes/header.php';
             echo "<h2>Find Your Reservation</h2>";
         } else {
             if (!isset($order_request)) {
-                echo "<h2>No rservation found with key <span>\"{$key}\"</span></h2>";
+                echo "<h2>No rservation found with key <span>\"" . htmlspecialchars($key, ENT_QUOTES, 'UTF-8') . "\"</span></h2>";
             }
             echo "<h2>Find A Different Reservation</h2>";
         } ?>

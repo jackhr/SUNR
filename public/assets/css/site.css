@@ -1,3 +1,41 @@
+/* Montserrat (SIL Open Font License, see /assets/fonts/OFL-montserrat.txt), self-hosted: variable weights 100-900. */
+
+@font-face {
+    font-family: 'Montserrat';
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/montserrat-italic-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Montserrat';
+    font-style: italic;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/montserrat-italic-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+    font-family: 'Montserrat';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/montserrat-normal-latin-ext.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+    font-family: 'Montserrat';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/montserrat-normal-latin.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
     --primary         : #d4a32a;
     --primary-rgb     : rgb(212, 163, 42);
@@ -404,7 +442,7 @@ html.viewing-hamburger-menu #hamburger-nav {
 }
 
 #intro-section {
-    background           : url("/assets/images/bg/silver-car-under-palm-trees-at-beach-noon.jpg") center no-repeat;
+    background           : url("/assets/img/bg/silver-car-under-palm-trees-at-beach-noon.jpg") center no-repeat;
     background-size      : cover;
     background-position-y: 100%;
 }
@@ -510,7 +548,7 @@ html.viewing-hamburger-menu #hamburger-nav {
 }
 
 #landing-cars-section {
-    background           : url("/assets/images/bg/shirley-heights-antigua-view.jpg") center no-repeat;
+    background           : url("/assets/img/bg/shirley-heights-antigua-view.jpg") center no-repeat;
     background-position  : center;
     background-size      : cover;
     background-attachment: fixed;
@@ -1001,3 +1039,307 @@ table tr td:last-child {
         text-align: right;
     }
 }
+/* ---------------------------------------------------------------------------------------------------------
+ * Added in the 2026 restructure (inline styles are not allowed by the Content-Security-Policy).
+ * ------------------------------------------------------------------------------------------------------- */
+
+/* Hidden until the script shows it (was style="display:none"). */
+.is-hidden {
+    display: none !important;
+}
+
+.price-slash {
+    font-size: 15px;
+}
+
+/* ---------- Date and time picker (public/assets/js/site.js DatePicker) ---------- */
+.datepicker {
+    position: absolute;
+    z-index: 99999;
+    display: none;
+    width: 308px;
+    font-size: 14px;
+    line-height: 24px;
+    text-align: center;
+    color: #484848;
+    background: transparent;
+    border-radius: 5px;
+    box-shadow: 0 3px 13px rgba(0, 0, 0, 0.08);
+    user-select: none;
+}
+.datepicker.is-open {
+    display: block;
+    animation: datepicker-in 300ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes datepicker-in {
+    from { opacity: 0; transform: translateY(-20px); }
+    to   { opacity: 1; transform: none; }
+}
+.datepicker::before {
+    content: '';
+    position: absolute;
+    bottom: 100%;
+    left: 22px;
+    border: 5px solid transparent;
+    border-bottom-color: var(--primary);
+}
+.datepicker-month {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    color: var(--black);
+    background: var(--primary);
+    border-radius: 5px 5px 0 0;
+}
+.datepicker-title {
+    font-size: 135%;
+    font-weight: 300;
+}
+.datepicker-prev,
+.datepicker-next {
+    display: flex;
+    align-items: center;
+    height: 34px;
+    padding: 10px;
+    cursor: pointer;
+}
+.datepicker-prev svg,
+.datepicker-next svg {
+    width: 14px;
+    height: 14px;
+    fill: var(--black);
+}
+.datepicker-prev:hover svg,
+.datepicker-next:hover svg {
+    fill: #fff;
+}
+.datepicker-prev.is-disabled {
+    visibility: hidden;
+}
+.datepicker-weekdays {
+    display: flex;
+    align-items: center;
+    height: 28px;
+    background: var(--primary);
+}
+.datepicker-weekdays span {
+    flex: 1;
+    font-size: 90%;
+    font-weight: bolder;
+    line-height: 1;
+    color: rgba(0, 0, 0, 0.54);
+}
+.datepicker-days {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-around;
+    padding-top: 1px;
+    background: #fff;
+    border-left: 1px solid rgba(72, 72, 72, 0.2);
+    border-right: 1px solid rgba(72, 72, 72, 0.2);
+    border-bottom: 1px solid rgba(72, 72, 72, 0.2);
+}
+.datepicker-day {
+    box-sizing: border-box;
+    flex-basis: 14.2857%;
+    max-width: 39px;
+    height: 39px;
+    line-height: 39px;
+    color: #484848;
+    border: 1px solid transparent;
+    border-radius: 150px;
+    cursor: pointer;
+}
+.datepicker-day:hover {
+    background: #e2e2e2;
+    border-color: #e2e2e2;
+}
+.datepicker-day.is-today {
+    border-color: #bbb;
+}
+.datepicker-day.is-prev,
+.datepicker-day.is-next {
+    color: rgba(72, 72, 72, 0.3);
+}
+.datepicker-day.is-disabled,
+.datepicker-day.is-disabled:hover {
+    color: rgba(72, 72, 72, 0.1);
+    background: transparent;
+    border-color: transparent;
+    cursor: not-allowed;
+}
+.datepicker-day.is-selected,
+.datepicker-day.is-selected:hover {
+    color: #fff;
+    background: var(--primary);
+    border-color: var(--primary);
+}
+.datepicker-time {
+    display: flex;
+    align-items: center;
+    height: 40px;
+    line-height: 40px;
+    background: #fff;
+    border: 1px solid rgba(72, 72, 72, 0.2);
+    border-top: 0;
+    border-radius: 0 0 5px 5px;
+}
+.datepicker-time input {
+    flex: 1;
+    width: 0;
+    height: 40px;
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    font-size: 14px;
+    text-align: center;
+    color: #484848;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+.datepicker-time input::-webkit-outer-spin-button,
+.datepicker-time input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+.datepicker-time input:hover,
+.datepicker-time input:focus,
+.datepicker-ampm:hover {
+    background: #f2f2f2;
+    outline: 0;
+}
+.datepicker-time .datepicker-hour {
+    font-weight: bold;
+}
+.datepicker-separator {
+    font-weight: bold;
+}
+.datepicker-ampm {
+    flex: 1;
+    cursor: pointer;
+}
+
+/* ---------- Pop-up messages (public/assets/js/site.js Dialog) ---------- */
+body.dialog-open {
+    overflow: hidden;
+}
+.dialog-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0.625em;
+    background: rgba(0, 0, 0, 0);
+    transition: background 100ms;
+}
+.dialog-backdrop.is-shown {
+    background: rgba(0, 0, 0, 0.4);
+}
+.dialog-popup {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 32em;
+    max-width: 100%;
+    padding: 0 0 1.25em;
+    color: #545454;
+    text-align: center;
+    background: #fff;
+    border-radius: 5px;
+    font-size: 1rem;
+    animation: dialog-in 300ms;
+}
+@keyframes dialog-in {
+    0%   { transform: scale(0.7); }
+    45%  { transform: scale(1.05); }
+    80%  { transform: scale(0.95); }
+    100% { transform: scale(1); }
+}
+.dialog-title {
+    margin: 0;
+    padding: 0.8em 1em 0;
+    font-size: 1.875em;
+    font-weight: 600;
+    line-height: 1.25;
+    color: inherit;
+    text-transform: none;
+    word-break: break-word;
+}
+.dialog-text {
+    margin: 1em 1.6em 0.3em;
+    font-size: 1.125em;
+    line-height: normal;
+    word-break: break-word;
+}
+.dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    margin: 1.25em auto 0;
+}
+.dialog-actions button {
+    margin: 0.3125em;
+    padding: 0.625em 1.1em;
+    font: inherit;
+    font-size: 1em;
+    color: #fff;
+    background: var(--primary);
+    border: 0;
+    border-radius: 0.25em;
+    box-shadow: none;
+    cursor: pointer;
+}
+.dialog-actions button:focus-visible {
+    outline: 0;
+    box-shadow: 0 0 0 3px rgba(var(--primary-rgb-vals), 0.5);
+}
+.dialog-actions button:hover {
+    filter: brightness(0.9);
+}
+.dialog-actions .dialog-cancel {
+    background: #6e7881;
+}
+.dialog-loader {
+    width: 2.2em;
+    height: 2.2em;
+    margin: 0 1.875em;
+    border: 0.25em solid var(--primary);
+    border-color: var(--primary) transparent var(--primary) transparent;
+    border-radius: 100%;
+    animation: dialog-spin 1.5s linear infinite;
+}
+@keyframes dialog-spin {
+    to { transform: rotate(360deg); }
+}
+.dialog-icon {
+    position: relative;
+    box-sizing: content-box;
+    width: 5em;
+    height: 5em;
+    margin: 2.5em auto 0.6em;
+    border: 0.25em solid;
+    border-radius: 50%;
+    font-family: inherit;
+    line-height: 5em;
+}
+.dialog-icon::before {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    font-size: 3.75em;
+}
+.dialog-icon-warning { color: #f8bb86; border-color: #facea8; }
+.dialog-icon-warning::before { content: '!'; }
+.dialog-icon-error { color: #f27474; border-color: #f27474; }
+.dialog-icon-error::before { content: '\2715'; font-size: 2.75em; }
+.dialog-icon-success { color: #a5dc86; border-color: rgba(165, 220, 134, 0.3); }
+.dialog-icon-success::before { content: '\2713'; font-size: 3em; }

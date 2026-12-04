@@ -7,6 +7,7 @@ use Core\Config;
 use Core\Db;
 use Core\Request;
 use Core\Response;
+use Core\Session;
 use Core\UploadError;
 use Core\Uploads;
 
@@ -30,7 +31,13 @@ function admin_vehicles(Request $request): Response
         'SELECT v.*, (SELECT COUNT(*) FROM order_requests o WHERE o.car_id = v.id) AS bookings
            FROM vehicles v ORDER BY v.showing DESC, v.landing_order IS NULL, v.landing_order, v.base_price_USD, v.name'
     );
-    return admin_render('vehicles/index', ['vehicles' => $vehicles], 'Vehicles');
+    // Tiles (default) or list; ?view= switches and is remembered for the rest of the session.
+    $view = $request->query('view');
+    if ($view === 'tiles' || $view === 'list') {
+        Session::set('admin_vehicles_view', $view);
+    }
+    $view = Session::get('admin_vehicles_view') === 'list' ? 'list' : 'tiles';
+    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'view' => $view], 'Vehicles');
 }
 
 function admin_vehicle_new(Request $request): Response

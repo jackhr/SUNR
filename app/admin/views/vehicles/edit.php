@@ -33,9 +33,9 @@ $check = static fn (string $f): string => (int) $vehicle[$f] === 1 ? ' checked' 
                 <span class="label">Photo</span>
                 <img class="photo-preview" src="<?= e(vehicle_image_url($vehicle)) ?>" alt="" data-preview-for="photo">
                 <label class="file-button">Choose a new photo
-                    <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp">
+                    <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp,image/avif">
                 </label>
-                <span class="muted">JPEG, PNG or WebP. A car on a white background, about 700 pixels wide, looks best.</span>
+                <span class="muted">JPEG, PNG, WebP or AVIF; it is saved as AVIF. A car on a white background, about 700 pixels wide, looks best.</span>
             </div>
         </div>
         <button type="submit"><?= $isNew ? 'Add vehicle' : 'Save' ?></button>

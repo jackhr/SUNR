@@ -51,5 +51,6 @@ return [
     ],
 
     // Vehicle photos uploaded in the admin: public/uploads/vehicles/<width>/<file>.
-    'vehicle_photos' => ['widths' => [700], 'max_bytes' => 15 * 1024 * 1024],
+    // Saved as AVIF (falls back to WebP/JPEG if the server cannot write it); the original is kept as JPEG.
+    'vehicle_photos' => ['widths' => [700], 'max_bytes' => 15 * 1024 * 1024, 'format' => 'avif'],
 ];

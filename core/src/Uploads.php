@@ -8,13 +8,19 @@ namespace Core;
  * Image uploads. Every upload is checked with getimagesize, decoded and re-encoded with GD (which drops
  * anything hidden in the file, including metadata), saved under a random name, and written at each width:
  *
- *   <dir>/original/<name>.jpg   full size (server-only master)
- *   <dir>/<width>/<name>.jpg    one per width, never upscaled
+ *   <dir>/original/<base>.jpg      full size, always JPEG (server-only master; quick to write at any size)
+ *   <dir>/<width>/<base>.<ext>     one per width, never upscaled, in the chosen format
+ *
+ * Formats for the widths: 'jpeg' (default), 'webp' or 'avif'. If the server's GD cannot write the chosen format
+ * it falls back (avif → webp → jpeg), so an upload never fails because of the format. saveImage() returns the
+ * width file name ("<base>.<ext>"); the master is always "<base>.jpg".
  */
 final class Uploads
 {
-    private const TYPES = [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP];
     private const MAX_PIXELS = 60_000_000;
+    /** Format => [file extension, default quality]. The qualities look about the same to the eye. */
+    private const FORMATS = ['avif' => ['avif', 50], 'webp' => ['webp', 80], 'jpeg' => ['jpg', 82]];
+    private const FALLBACK = ['avif' => 'webp', 'webp' => 'jpeg'];
 
     /**
      * Turns $_FILES[$field] (single or multiple) into a list of single-file arrays.
@@ -40,12 +46,16 @@ final class Uploads
     }
 
     /**
-     * Validates and stores one uploaded image. Returns the new file name (e.g. "3f9a…c1.jpg").
+     * Validates and stores one uploaded image. Returns the new file name (e.g. "3f9a…c1.avif").
+     * $quality null = the format's default. $format: 'jpeg', 'webp' or 'avif' (see the class comment).
      * @param array{name: string, tmp_name: string, error: int, size: int} $file
      * @param list<int> $widths
      */
-    public static function saveImage(array $file, string $dir, array $widths, int $maxBytes, int $quality = 82): string
+    public static function saveImage(array $file, string $dir, array $widths, int $maxBytes, ?int $quality = null, string $format = 'jpeg'): string
     {
+        if (!isset(self::FORMATS[$format])) {
+            throw new \InvalidArgumentException('Unknown image format ' . $format);
+        }
         if ($file['error'] !== UPLOAD_ERR_OK) {
             throw new UploadError(self::errorMessage($file['error']));
         }
@@ -56,9 +66,10 @@ final class Uploads
             throw new UploadError('Each photo must be smaller than ' . round($maxBytes / 1048576) . ' MB.');
         }
 
+        $readable = self::readableTypes();
         $info = @getimagesize($file['tmp_name']);
-        if ($info === false || !in_array($info[2], self::TYPES, true)) {
-            throw new UploadError('Only JPEG, PNG and WebP images can be uploaded.');
+        if ($info === false || !isset($readable[$info[2]])) {
+            throw new UploadError('Only ' . implode(', ', array_slice($readable, 0, -1)) . ' and ' . end($readable) . ' images can be uploaded.');
         }
         if ($info[0] < 1 || $info[1] < 1 || $info[0] * $info[1] > self::MAX_PIXELS) {
             throw new UploadError('That image is too large (over 60 megapixels).');
@@ -71,6 +82,7 @@ final class Uploads
                 IMAGETYPE_JPEG => @imagecreatefromjpeg($file['tmp_name']),
                 IMAGETYPE_PNG => @imagecreatefrompng($file['tmp_name']),
                 IMAGETYPE_WEBP => @imagecreatefromwebp($file['tmp_name']),
+                default => @imagecreatefromavif($file['tmp_name']),   // only reached when readableTypes() allowed it
             };
             if ($image === false) {
                 throw new UploadError('That image could not be read.');
@@ -80,54 +92,123 @@ final class Uploads
             }
             $image = self::flatten($image);
 
-            $name = bin2hex(random_bytes(12)) . '.jpg';
-            self::write($image, $dir . '/original', $name, 90);
+            $base = bin2hex(random_bytes(12));
+            self::write($image, $dir . '/original', $base . '.jpg', 'jpeg', 90);
             $sourceWidth = imagesx($image);
-            foreach ($widths as $width) {
-                if ($width < $sourceWidth) {
-                    $scaled = imagescale($image, $width, -1, IMG_BICUBIC);
+            $format = self::writableFormat($format);
+            $written = [];
+            try {
+                foreach ($widths as $i => $width) {
+                    $scaled = $width < $sourceWidth ? self::resize($image, $width) : $image;
                     if ($scaled === false) {
                         throw new UploadError('That image could not be resized.');
                     }
-                    self::write($scaled, $dir . '/' . $width, $name, $quality);
-                    imagedestroy($scaled);
-                } else {
-                    self::write($image, $dir . '/' . $width, $name, $quality);
+                    while (true) {
+                        [$ext, $defaultQuality] = self::FORMATS[$format];
+                        try {
+                            self::write($scaled, $dir . '/' . $width, $base . '.' . $ext, $format, $quality ?? $defaultQuality);
+                            $written[] = $dir . '/' . $width . '/' . $base . '.' . $ext;
+                            break;
+                        } catch (\RuntimeException $e) {
+                            // GD can claim a format and then fail to encode it. The format is settled on the
+                            // first width, so only fall back there; a later failure is a real write error.
+                            if ($i !== array_key_first($widths) || !isset(self::FALLBACK[$format])) {
+                                throw $e;
+                            }
+                            $format = self::writableFormat(self::FALLBACK[$format]);
+                        }
+                    }
+                    if ($scaled !== $image) {
+                        imagedestroy($scaled);
+                    }
                 }
+            } catch (\Throwable $e) {
+                foreach ($written as $done) {
+                    @unlink($done);
+                }
+                @unlink($dir . '/original/' . $base . '.jpg');
+                throw $e;
             }
             imagedestroy($image);
-            return $name;
+            return $base . '.' . self::FORMATS[$format][0];
         } finally {
             ini_set('memory_limit', (string) $previousLimit);
         }
     }
 
-    /** Deletes a stored image from original/ and every width folder. @param list<int> $widths */
+    /**
+     * Deletes a stored image (the name saveImage returned) from every width folder, and its master from original/
+     * (original/<base>.jpg; older uploads used the same name everywhere). @param list<int> $widths
+     */
     public static function deleteImage(string $dir, string $name, array $widths): void
     {
         if (basename($name) !== $name || $name === '' || $name[0] === '.') {
             throw new \InvalidArgumentException('Bad file name');
         }
-        foreach (array_merge(['original'], $widths) as $folder) {
-            $path = $dir . '/' . $folder . '/' . $name;
+        $paths = array_map(static fn (int|string $w): string => $dir . '/' . $w . '/' . $name, $widths);
+        $paths[] = $dir . '/original/' . $name;
+        $paths[] = $dir . '/original/' . pathinfo($name, PATHINFO_FILENAME) . '.jpg';
+        foreach (array_unique($paths) as $path) {
             if (is_file($path)) {
                 unlink($path);
             }
         }
     }
 
-    private static function write(\GdImage $image, string $dir, string $name, int $quality): void
+    /** The upload types this server's GD can read: IMAGETYPE_* => name. @return array<int, string> */
+    private static function readableTypes(): array
+    {
+        $types = [IMAGETYPE_JPEG => 'JPEG', IMAGETYPE_PNG => 'PNG', IMAGETYPE_WEBP => 'WebP'];
+        if (defined('IMAGETYPE_AVIF') && function_exists('imagecreatefromavif')) {
+            $types[IMAGETYPE_AVIF] = 'AVIF';
+        }
+        return $types;
+    }
+
+    /** The requested format, or the first fallback this server's GD can write. */
+    private static function writableFormat(string $format): string
+    {
+        while (isset(self::FALLBACK[$format]) && !function_exists('image' . $format)) {
+            $format = self::FALLBACK[$format];
+        }
+        return $format;
+    }
+
+    private static function write(\GdImage $image, string $dir, string $name, string $format, int $quality): void
     {
         if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
             throw new \RuntimeException('Cannot create ' . $dir);
         }
-        imageinterlace($image, true);
-        if (!imagejpeg($image, $dir . '/' . $name, $quality)) {
-            throw new \RuntimeException('Cannot write ' . $dir . '/' . $name);
+        $path = $dir . '/' . $name;
+        if ($format === 'jpeg') {
+            imageinterlace($image, true);   // progressive JPEG
+        }
+        $ok = match ($format) {
+            'avif' => @imageavif($image, $path, $quality),
+            'webp' => @imagewebp($image, $path, $quality),
+            default => imagejpeg($image, $path, $quality),
+        };
+        if (!$ok || !is_file($path) || filesize($path) === 0) {
+            @unlink($path);
+            throw new \RuntimeException('Cannot write ' . $path);
         }
     }
 
-    /** JPEG has no transparency: paint transparent areas white. */
+    /**
+     * Scales to $width keeping the proportions. imagecopyresampled rather than imagescale(IMG_BICUBIC), which
+     * fails on some GD builds (the standalone libgd 2.3.x used by many Linux and Homebrew PHPs).
+     */
+    private static function resize(\GdImage $image, int $width): \GdImage|false
+    {
+        $height = max(1, (int) round(imagesy($image) * $width / imagesx($image)));
+        $scaled = imagecreatetruecolor($width, $height);
+        if ($scaled === false || !imagecopyresampled($scaled, $image, 0, 0, 0, 0, $width, $height, imagesx($image), imagesy($image))) {
+            return false;
+        }
+        return $scaled;
+    }
+
+    /** JPEG has no transparency (and every format is written the same way): paint transparent areas white. */
     private static function flatten(\GdImage $image): \GdImage
     {
         $w = imagesx($image);

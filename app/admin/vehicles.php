@@ -142,7 +142,7 @@ function admin_vehicle_save_photo(Request $request, int $id): ?string
     $settings = (array) Config::get('vehicle_photos');
     $dir = BASE_PATH . '/public/uploads/vehicles';
     try {
-        $name = Uploads::saveImage($files[0], $dir, $settings['widths'], (int) $settings['max_bytes']);
+        $name = Uploads::saveImage($files[0], $dir, $settings['widths'], (int) $settings['max_bytes'], null, (string) ($settings['format'] ?? 'jpeg'));
     } catch (UploadError $e) {
         return $e->getMessage();
     }

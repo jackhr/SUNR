@@ -34,7 +34,7 @@
                 </div>
             </div>
 
-            <div id="copyright">© <?= e(date('Y')) ?> <?= e($company) ?>   |   US$ to EC$ Exchange at 2.7   |   For discounted rate, enter 2 or more days.</div>
+            <div id="copyright">© <?= e(date('Y')) ?> <?= e($company) ?> &nbsp; | &nbsp; US$ to EC$ Exchange at 2.7 &nbsp; | &nbsp; For discounted rate, enter 2 or more days.</div>
         </div>
 
     </footer>

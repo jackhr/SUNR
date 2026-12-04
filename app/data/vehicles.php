@@ -19,7 +19,7 @@ function vehicle_image_url(array $vehicle): string
 function vehicles_for_landing(): array
 {
     $vehicles = [];
-    foreach (Db::all('SELECT * FROM vehicles WHERE landing_order IS NOT NULL ORDER BY landing_order ASC') as $row) {
+    foreach (Db::all('SELECT * FROM vehicles WHERE showing = 1 AND landing_order IS NOT NULL ORDER BY landing_order ASC') as $row) {
         $vehicles[(int) $row['id']] = $row;
     }
     foreach (Db::all('SELECT vehicle_id, days FROM vehicle_discounts') as $row) {
@@ -39,6 +39,12 @@ function vehicles_bookable(): array
 function vehicle_find(int $id): ?array
 {
     return Db::one('SELECT * FROM vehicles WHERE id = ?', [$id]);
+}
+
+/** A vehicle customers may book (ticked "Bookable" in the admin), or null. */
+function vehicle_find_bookable(int $id): ?array
+{
+    return Db::one('SELECT * FROM vehicles WHERE id = ? AND showing = 1', [$id]);
 }
 
 /** The best discount for renting this vehicle for $days days, or null. */

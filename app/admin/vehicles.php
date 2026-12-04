@@ -12,8 +12,12 @@ use Core\UploadError;
 use Core\Uploads;
 
 /*
- * Vehicles: details, photo and multi-day discounts. Vehicles are never deleted (old bookings point at them);
- * untick "Bookable" to take one off the site.
+ * Vehicles: details, photo, multi-day discounts and the home page lineup. Vehicles are never deleted (old
+ * bookings point at them); untick "Bookable" to take one off the site.
+ *
+ * Home page: vehicles.landing_order holds each bookable vehicle's place in the lineup (1, 2, 3…; NULL = not on
+ * the home page). Nobody types positions: the form only says on/off (new ones go to the end) and the Vehicles
+ * page moves them up and down. Every change renumbers the lineup, so there are never gaps or duplicates.
  */
 
 const VEHICLE_NUMBERS = [
@@ -24,6 +28,15 @@ const VEHICLE_NUMBERS = [
     'people' => ['Seats', 1, 127, true],
     'doors' => ['Doors', 1, 127, true],
 ];
+
+/** Labels for the audit log's "what changed" (column => label). */
+const VEHICLE_LABELS = [
+    'name' => 'Name', 'type' => 'Type', 'showing' => 'Bookable', 'landing_order' => 'Home page position',
+    'base_price_USD' => 'Price per day (US$)', 'base_price_XCD' => 'Price per day (EC$)',
+    'insurance' => 'Insurance per day (US$)', 'people' => 'Seats', 'bags' => 'Bags', 'doors' => 'Doors',
+    '4wd' => '4WD', 'ac' => 'Air conditioning', 'manual' => 'Manual',
+];
+const VEHICLE_FLAGS = ['showing', '4wd', 'ac', 'manual'];
 
 function admin_vehicles(Request $request): Response
 {
@@ -37,7 +50,8 @@ function admin_vehicles(Request $request): Response
         Session::set('admin_vehicles_view', $view);
     }
     $view = Session::get('admin_vehicles_view') === 'list' ? 'list' : 'tiles';
-    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'view' => $view], 'Vehicles');
+    $lineup = array_values(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] !== null));
+    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'lineup' => $lineup, 'view' => $view], 'Vehicles');
 }
 
 function admin_vehicle_new(Request $request): Response
@@ -67,14 +81,20 @@ function admin_vehicle_create(Request $request): Response
     if ($error !== null) {
         return admin_back('/admin/vehicles/new', $error, 'error');
     }
+    $onHome = $request->input('on_home') === '1' && $fields['showing'] === 1;
     $fields['slug'] = admin_vehicle_slug($fields['name']);
-    $columns = array_keys($fields);
-    Db::exec(
-        'INSERT INTO vehicles (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
-        array_values($fields)
-    );
-    $id = Db::insertId();
-    Audit::log('vehicle_added', 'vehicle', $id, ['name' => $fields['name']]);
+    $fields['landing_order'] = $onHome ? 1000 : null;   // end of the lineup; renumbered below
+    $id = Db::transaction(static function () use ($fields): int {
+        $columns = array_keys($fields);
+        Db::exec(
+            'INSERT INTO vehicles (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
+            array_values($fields)
+        );
+        $id = Db::insertId();
+        admin_vehicles_renumber();
+        return $id;
+    });
+    Audit::log('vehicle_added', 'vehicle', $id, ['name' => $fields['name']] + ($onHome ? ['home_page' => 'added'] : []));
     $photoError = admin_vehicle_save_photo($request, $id);
     return $photoError === null
         ? admin_back('/admin/vehicles/' . $id, 'Added ' . $fields['name'] . '.')
@@ -85,16 +105,28 @@ function admin_vehicle_create(Request $request): Response
 function admin_vehicle_update(Request $request, array $params): Response
 {
     $id = (int) $params['id'];
-    if (vehicle_find($id) === null) {
+    $before = vehicle_find($id);
+    if ($before === null) {
         return admin_back('/admin/vehicles', 'That vehicle no longer exists.', 'error');
     }
     [$fields, $error] = admin_vehicle_fields($request);
     if ($error !== null) {
         return admin_back('/admin/vehicles/' . $id, $error, 'error');
     }
-    $set = implode(', ', array_map(static fn (string $c): string => "`$c` = ?", array_keys($fields)));
-    Db::exec("UPDATE vehicles SET $set WHERE id = ?", [...array_values($fields), $id]);
-    Audit::log('vehicle_updated', 'vehicle', $id, ['name' => $fields['name']]);
+    // Home page: off when unticked or not bookable; a vehicle already on keeps its place; a new one goes last.
+    $onHome = $request->input('on_home') === '1' && $fields['showing'] === 1;
+    $fields['landing_order'] = !$onHome ? null : ($before['landing_order'] ?? 1000);
+
+    Db::transaction(static function () use ($fields, $id): void {
+        $set = implode(', ', array_map(static fn (string $c): string => "`$c` = ?", array_keys($fields)));
+        Db::exec("UPDATE vehicles SET $set WHERE id = ?", [...array_values($fields), $id]);
+        admin_vehicles_renumber();
+    });
+    $after = vehicle_find($id) ?? $before;
+    $changes = admin_changes($before, $after, VEHICLE_LABELS, VEHICLE_FLAGS);
+    if ($changes !== []) {
+        Audit::log('vehicle_updated', 'vehicle', $id, ['name' => $after['name'], 'changes' => $changes]);
+    }
     $photoError = admin_vehicle_save_photo($request, $id);
     return $photoError === null
         ? admin_back('/admin/vehicles/' . $id, 'Saved ' . $fields['name'] . '.')
@@ -103,6 +135,7 @@ function admin_vehicle_update(Request $request, array $params): Response
 
 /**
  * Reads and checks the vehicle form. Returns [columns => values, null] or [null, message].
+ * (The home page tick box is read by the caller: it is not a column.)
  * @return array{0: ?array<string, mixed>, 1: ?string}
  */
 function admin_vehicle_fields(Request $request): array
@@ -128,12 +161,7 @@ function admin_vehicle_fields(Request $request): array
         return [null, 'Bags must be a whole number (or empty).'];
     }
     $fields['bags'] = $bags === '' ? null : (int) $bags;
-    $order = $request->input('landing_order');
-    if ($order !== '' && (!ctype_digit($order) || (int) $order < 1 || (int) $order > 99)) {
-        return [null, 'Home page position must be a number from 1 to 99, or empty to leave it off the home page.'];
-    }
-    $fields['landing_order'] = $order === '' ? null : (int) $order;
-    foreach (['showing', '4wd', 'ac', 'manual'] as $flag) {
+    foreach (VEHICLE_FLAGS as $flag) {
         $fields[$flag] = $request->input($flag) === '1' ? 1 : 0;
     }
     return [$fields, null];
@@ -159,7 +187,7 @@ function admin_vehicle_save_photo(Request $request, int $id): ?string
     if ($old !== '' && Db::value('SELECT COUNT(*) FROM vehicles WHERE image = ?', [$old]) == 0) {
         Uploads::deleteImage($dir, $old, $settings['widths']);
     }
-    Audit::log('vehicle_photo_changed', 'vehicle', $id);
+    Audit::log('vehicle_photo_changed', 'vehicle', $id, ['changes' => ['Photo' => [$old ?: '—', $name]]]);
     return null;
 }
 
@@ -175,7 +203,66 @@ function admin_vehicle_slug(string $name): string
 }
 
 // ---------------------------------------------------------------------------------------------------------
+// Home page lineup.
+
+/** Home page lineup, in order: [id => name]. @return array<int, string> */
+function admin_vehicles_lineup(): array
+{
+    $rows = Db::all('SELECT id, name FROM vehicles WHERE landing_order IS NOT NULL ORDER BY landing_order, id');
+    return array_column($rows, 'name', 'id');
+}
+
+/**
+ * Takes hidden vehicles off the home page and renumbers the rest 1, 2, 3…, keeping their order (or using
+ * $order, a list of ids, when given).
+ * @param ?list<int> $order
+ */
+function admin_vehicles_renumber(?array $order = null): void
+{
+    Db::exec('UPDATE vehicles SET landing_order = NULL WHERE showing = 0 AND landing_order IS NOT NULL');
+    $ids = $order ?? array_map('intval', array_keys(admin_vehicles_lineup()));
+    foreach (array_values($ids) as $i => $id) {
+        Db::exec('UPDATE vehicles SET landing_order = ? WHERE id = ?', [$i + 1, $id]);
+    }
+}
+
+/** Move a vehicle up or down the home page lineup, or take it off. @param array<string, string> $params */
+function admin_vehicle_home(Request $request, array $params): Response
+{
+    $id = (int) $params['id'];
+    $move = $request->input('move');
+    $before = admin_vehicles_lineup();
+    $ids = array_map('intval', array_keys($before));
+    $at = array_search($id, $ids, true);
+    if ($at === false || !in_array($move, ['up', 'down', 'remove'], true)) {
+        return admin_back('/admin/vehicles', 'That vehicle is not on the home page.', 'error');
+    }
+    if ($move === 'remove') {
+        array_splice($ids, $at, 1);
+        Db::transaction(static function () use ($id, $ids): void {
+            Db::exec('UPDATE vehicles SET landing_order = NULL WHERE id = ?', [$id]);
+            admin_vehicles_renumber($ids);
+        });
+    } else {
+        $to = $move === 'up' ? $at - 1 : $at + 1;
+        if ($to < 0 || $to >= count($ids)) {
+            return admin_back('/admin/vehicles');
+        }
+        [$ids[$at], $ids[$to]] = [$ids[$to], $ids[$at]];
+        Db::transaction(static fn () => admin_vehicles_renumber($ids));
+    }
+    $after = admin_vehicles_lineup();
+    Audit::log('home_page_order_changed', 'vehicle', $id, ['changes' => ['Home page' => [
+        $before === [] ? '—' : implode(', ', $before),
+        $after === [] ? '—' : implode(', ', $after),
+    ]]]);
+    return admin_back('/admin/vehicles', $move === 'remove' ? 'Taken off the home page.' : 'Home page order saved.');
+}
+
+// ---------------------------------------------------------------------------------------------------------
 // Discounts: "rent for N days or more and the daily price is X".
+
+const DISCOUNT_LABELS = ['days' => 'Days', 'price_USD' => 'Daily price (US$)', 'price_XCD' => 'Daily price (EC$)'];
 
 /**
  * @return array{0: ?array{days: int, price_USD: float, price_XCD: float}, 1: ?string}
@@ -216,15 +303,22 @@ function admin_vehicle_discount_update(Request $request, array $params): Respons
 {
     $id = (int) $params['id'];
     $back = '/admin/vehicles/' . $id;
+    $before = Db::one('SELECT * FROM vehicle_discounts WHERE id = ? AND vehicle_id = ?', [(int) $params['discountId'], $id]);
+    if ($before === null) {
+        return admin_back($back, 'That discount no longer exists.', 'error');
+    }
     [$d, $error] = admin_discount_fields($request);
     if ($error !== null) {
         return admin_back($back, $error, 'error');
     }
     Db::exec(
         'UPDATE vehicle_discounts SET days = ?, price_USD = ?, price_XCD = ? WHERE id = ? AND vehicle_id = ?',
-        [$d['days'], $d['price_USD'], $d['price_XCD'], (int) $params['discountId'], $id]
+        [$d['days'], $d['price_USD'], $d['price_XCD'], (int) $before['id'], $id]
     );
-    Audit::log('vehicle_discount_updated', 'vehicle', $id, $d);
+    $changes = admin_changes($before, $d, DISCOUNT_LABELS);
+    if ($changes !== []) {
+        Audit::log('vehicle_discount_updated', 'vehicle', $id, ['changes' => $changes]);
+    }
     return admin_back($back, 'Discount saved.');
 }
 
@@ -232,8 +326,9 @@ function admin_vehicle_discount_update(Request $request, array $params): Respons
 function admin_vehicle_discount_delete(Request $request, array $params): Response
 {
     $id = (int) $params['id'];
-    if (Db::exec('DELETE FROM vehicle_discounts WHERE id = ? AND vehicle_id = ?', [(int) $params['discountId'], $id]) > 0) {
-        Audit::log('vehicle_discount_removed', 'vehicle', $id);
+    $before = Db::one('SELECT days, price_USD, price_XCD FROM vehicle_discounts WHERE id = ? AND vehicle_id = ?', [(int) $params['discountId'], $id]);
+    if ($before !== null && Db::exec('DELETE FROM vehicle_discounts WHERE id = ? AND vehicle_id = ?', [(int) $params['discountId'], $id]) > 0) {
+        Audit::log('vehicle_discount_removed', 'vehicle', $id, $before);
     }
     return admin_back('/admin/vehicles/' . $id, 'Discount removed.');
 }

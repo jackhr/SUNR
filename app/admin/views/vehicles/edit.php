@@ -17,13 +17,13 @@ $check = static fn (string $f): string => (int) $vehicle[$f] === 1 ? ' checked' 
                     <label>Price per day (US$) <input type="number" name="base_price_USD" value="<?= e($vehicle['base_price_USD']) ?>" min="0" step="0.01" required></label>
                     <label>Price per day (EC$) <input type="number" name="base_price_XCD" value="<?= e($vehicle['base_price_XCD']) ?>" min="0" step="0.01" required></label>
                     <label>Collision insurance per day (US$) <input type="number" name="insurance" value="<?= e($vehicle['insurance']) ?>" min="0" max="127" required></label>
-                    <label>Home page position (empty = not on the home page) <input type="number" name="landing_order" value="<?= e($vehicle['landing_order']) ?>" min="1" max="99"></label>
                     <label>Seats <input type="number" name="people" value="<?= e($vehicle['people']) ?>" min="1" max="127" required></label>
                     <label>Bags <input type="number" name="bags" value="<?= e($vehicle['bags']) ?>" min="0" max="99"></label>
                     <label>Doors <input type="number" name="doors" value="<?= e($vehicle['doors']) ?>" min="1" max="127" required></label>
                 </div>
                 <div class="checks">
                     <label class="check"><input type="checkbox" name="showing" value="1"<?= $check('showing') ?>> Bookable (shown on the booking page)</label>
+                    <label class="check"><input type="checkbox" name="on_home" value="1"<?= $vehicle['landing_order'] !== null ? ' checked' : '' ?>> Show on the home page<?php if ($vehicle['landing_order'] !== null): ?> <span class="muted">(position <?= e($vehicle['landing_order']) ?>; change the order on the Vehicles page)</span><?php else: ?> <span class="muted">(added at the end; only bookable vehicles appear there)</span><?php endif; ?></label>
                     <label class="check"><input type="checkbox" name="ac" value="1"<?= $check('ac') ?>> Air conditioning</label>
                     <label class="check"><input type="checkbox" name="4wd" value="1"<?= $check('4wd') ?>> 4WD</label>
                     <label class="check"><input type="checkbox" name="manual" value="1"<?= $check('manual') ?>> Manual transmission</label>

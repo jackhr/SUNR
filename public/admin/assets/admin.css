@@ -167,6 +167,9 @@ img.thumb { display: block; width: 84px; height: 48px; object-fit: contain; back
 .tabs a:hover { color: var(--black); border-color: var(--primary); }
 .tabs a.current { color: var(--black); border-color: var(--primary); }
 table.audit td { font-size: .88em; }
+table.audit .detail, table.audit .change { line-height: 1.5; }
+table.audit del { color: var(--red); text-decoration: line-through; }
+table.audit ins { color: var(--green); text-decoration: none; font-weight: 600; }
 .pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin: 18px 0 0; }
 .pager .muted { margin: 0; }
 .pager .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -185,6 +188,18 @@ table.audit td { font-size: .88em; }
 .file-button:hover, .file-button:focus-within { border-color: var(--primary); }
 .file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
 table.discounts td { vertical-align: middle; }
+
+/* ---------- Home page lineup ---------- */
+.card-title { margin: 0 0 6px; }
+.home-lineup { margin: 10px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.home-lineup li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.lineup-pos {
+    display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+    color: var(--black); font-weight: 700; background: var(--primary); border-radius: 50%;
+}
+.lineup-name { flex: 1 1 200px; }
+.lineup-actions { margin-left: auto; }
+button:disabled, button:disabled:hover { color: #b9b9b9; background: transparent; border-color: #e1e1e1; cursor: default; }
 
 /* ---------- Vehicle tiles ---------- */
 .card-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }

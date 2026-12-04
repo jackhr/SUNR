@@ -43,6 +43,48 @@ function admin_back(string $to, string $message = '', string $type = 'ok'): Resp
     return Response::redirect($to, 303);
 }
 
+/**
+ * What changed between two versions of a record, for the audit log: [label => [old, new]] for each labelled
+ * field whose value differs. Numbers compare by value (55 = "55.00"); flags show as Yes/No; empty shows as —;
+ * long text is shortened.
+ * @param array<string, mixed> $before
+ * @param array<string, mixed> $after
+ * @param array<string, string> $labels field => label
+ * @param list<string> $flags fields that are yes/no
+ * @return array<string, array{0: string, 1: string}>
+ */
+function admin_changes(array $before, array $after, array $labels, array $flags = []): array
+{
+    $show = static function (string $field, mixed $value) use ($flags): string {
+        if (in_array($field, $flags, true)) {
+            return (int) $value === 1 ? 'Yes' : 'No';
+        }
+        if ($value === null || $value === '') {
+            return '—';
+        }
+        if (is_numeric($value)) {
+            return (string) ((float) $value == (int) $value ? (int) $value : round((float) $value, 2));
+        }
+        $text = trim((string) $value);
+        return mb_strlen($text) > 80 ? mb_substr($text, 0, 77) . '…' : $text;
+    };
+    $changes = [];
+    foreach ($labels as $field => $label) {
+        if (!array_key_exists($field, $after)) {
+            continue;
+        }
+        $old = $show($field, $before[$field] ?? null);
+        $new = $show($field, $after[$field]);
+        $same = is_numeric($before[$field] ?? null) && is_numeric($after[$field])
+            ? (float) $before[$field] == (float) $after[$field]
+            : $old === $new && (string) ($before[$field] ?? '') === (string) ($after[$field] ?? '');
+        if (!$same) {
+            $changes[$label] = [$old, $new];
+        }
+    }
+    return $changes;
+}
+
 /** URL of a file in public/admin/assets/, with a version stamp so browsers pick up edits. */
 function admin_asset(string $file): string
 {

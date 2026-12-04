@@ -28,8 +28,12 @@ portal; everything else on the pages is plain HTML in `app/pages/`. Built on Tro
 - **Bookings:** every booking request with the customer's details, itinerary, add-ons and prices; filter to the
   ones not yet confirmed and mark them confirmed. "View as the customer" opens their confirmation page.
 - **Vehicles:** name, type, prices (US$ and EC$), collision insurance rate, seats, bags, doors, 4WD/AC/manual,
-  position on the home page, photo, and multi-day discounts ("N days or more: this daily price"). Vehicles are
-  never deleted, because old bookings point at them: untick **Bookable** to take one off the site.
+  photo (saved as AVIF), and multi-day discounts ("N days or more: this daily price"). Shown as tiles or a list.
+  Vehicles are never deleted, because old bookings point at them: untick **Bookable** to take one off the site
+  (it then appears nowhere, home page included).
+- **Home page lineup:** tick "Show on the home page" on a vehicle to add it at the end; reorder or remove in the
+  Home page panel under the vehicle list. Positions renumber themselves, so there are never two at the same place.
+- **Audit log:** every change, with what it was before and after.
 - **Add-ons:** name, short name for the booking steps, price and description. Collision insurance is charged per
   day at each vehicle's own insurance rate (set on the vehicle); every other add-on is a one-off price.
 - **Admin users, Audit log, Password:** manage the admin accounts. Every change is recorded in the audit log.

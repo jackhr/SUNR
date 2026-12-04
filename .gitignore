@@ -18,3 +18,6 @@
 .claude/
 .DS_Store
 
+
+# PHP error logs cPanel writes into site folders (they contain server paths).
+error_log

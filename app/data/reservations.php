@@ -175,7 +175,7 @@ function reservation_action(array $data): array
             break;
 
         case 'vehicle':
-            $vehicle = vehicle_find((int) ($data['id'] ?? 0));
+            $vehicle = vehicle_find_bookable((int) ($data['id'] ?? 0));
             if ($vehicle !== null) {
                 $reservation = reservation_set_vehicle($reservation, $vehicle);
             }
@@ -354,7 +354,7 @@ function customer_from_form(array $data): array
 function reservation_place(array $reservation, array $customer): array
 {
     $itinerary = $reservation['itinerary'] ?? null;
-    $vehicle = isset($reservation['vehicle']['id']) ? vehicle_find((int) $reservation['vehicle']['id']) : null;
+    $vehicle = isset($reservation['vehicle']['id']) ? vehicle_find_bookable((int) $reservation['vehicle']['id']) : null;
     if ($itinerary === null) {
         return [null, 'Please complete the itinerary section of the booking before submitting.'];
     }

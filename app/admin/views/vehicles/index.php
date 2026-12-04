@@ -1,4 +1,4 @@
-<?php /** @var list<array<string,mixed>> $vehicles @var string $view tiles|list */ ?>
+<?php /** @var list<array<string,mixed>> $vehicles @var list<array<string,mixed>> $lineup @var string $view tiles|list */ ?>
 <section class="card">
     <div class="card-head">
         <h1>Vehicles</h1>
@@ -10,7 +10,7 @@
             <a class="button" href="/admin/vehicles/new">Add a vehicle</a>
         </div>
     </div>
-    <p class="muted">Bookable vehicles appear on the booking page; those with a home page position also appear on the home page, in that order.</p>
+    <p class="muted">Bookable vehicles appear on the booking page. Hidden ones appear nowhere on the site.</p>
 
 <?php if ($vehicles === []): ?>
     <p class="muted">No vehicles yet.</p>
@@ -26,7 +26,7 @@
                 <span class="tile-facts">
                     <span><b>US$<?= e($v['base_price_USD']) ?></b> per day</span>
                     <span>Insurance US$<?= e($v['insurance']) ?>/day</span>
-                    <span><?= $v['landing_order'] !== null ? e('Home page #' . $v['landing_order']) : 'Not on home page' ?></span>
+                    <span><?= $v['landing_order'] !== null ? e('Home page, position ' . $v['landing_order']) : 'Not on the home page' ?></span>
                     <span><?= e($v['bookings']) ?> booking<?= (int) $v['bookings'] === 1 ? '' : 's' ?></span>
                 </span>
             </a>
@@ -50,5 +50,29 @@
         <?php endforeach; ?>
         </tbody>
     </table>
+<?php endif; ?>
+</section>
+
+<section class="card">
+    <h2 class="card-title">Home page</h2>
+    <p class="muted">These vehicles appear on the home page, in this order. To add one, open it and tick "Show on the home page"; it goes to the end.</p>
+<?php if ($lineup === []): ?>
+    <p class="muted">No vehicles are on the home page.</p>
+<?php else: ?>
+    <ol class="home-lineup">
+    <?php foreach ($lineup as $i => $v): $last = $i === count($lineup) - 1; ?>
+        <li>
+            <span class="lineup-pos"><?= e($i + 1) ?></span>
+            <img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt="">
+            <span class="lineup-name"><a href="/admin/vehicles/<?= e($v['id']) ?>"><?= e($v['name']) ?></a> <span class="muted"><?= e($v['type']) ?> · US$<?= e($v['base_price_USD']) ?>/day</span></span>
+            <form method="post" action="/admin/vehicles/<?= e($v['id']) ?>/home" class="inline lineup-actions">
+                <?= csrf_field() ?>
+                <button type="submit" name="move" value="up" class="small secondary" title="Move up"<?= $i === 0 ? ' disabled' : '' ?>>↑ Up</button>
+                <button type="submit" name="move" value="down" class="small secondary" title="Move down"<?= $last ? ' disabled' : '' ?>>↓ Down</button>
+                <button type="submit" name="move" value="remove" class="small danger" title="Take off the home page">Remove</button>
+            </form>
+        </li>
+    <?php endforeach; ?>
+    </ol>
 <?php endif; ?>
 </section>

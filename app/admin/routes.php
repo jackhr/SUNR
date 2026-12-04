@@ -40,6 +40,7 @@ return static function (AdminRoutes $admin): void {
     $admin->post('/vehicles', 'admin_vehicle_create');
     $admin->get('/vehicles/{id}', 'admin_vehicle_edit');
     $admin->post('/vehicles/{id}', 'admin_vehicle_update');
+    $admin->post('/vehicles/{id}/home', 'admin_vehicle_home');
     $admin->post('/vehicles/{id}/discounts', 'admin_vehicle_discount_add');
     $admin->post('/vehicles/{id}/discounts/{discountId}', 'admin_vehicle_discount_update');
     $admin->post('/vehicles/{id}/discounts/{discountId}/delete', 'admin_vehicle_discount_delete');

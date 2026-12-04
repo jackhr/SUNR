@@ -35,7 +35,7 @@ return static function (Router $router): void {
                 $reservation = reservation_set_vehicle($reservation, $reservation['vehicle']);
             }
         }
-        if ($request->query('vehicle_id') !== '' && ($vehicle = vehicle_find((int) $request->query('vehicle_id'))) !== null) {
+        if ($request->query('vehicle_id') !== '' && ($vehicle = vehicle_find_bookable((int) $request->query('vehicle_id'))) !== null) {
             $reservation = reservation_set_vehicle($reservation, $vehicle);
             if (($reservation['step'] ?? null) == 2) {
                 $reservation['step'] = 1;

@@ -63,7 +63,10 @@ function admin_add_on_update(Request $request, array $params): Response
         'UPDATE add_ons SET name = ?, abbr = ?, cost = ?, fixed_price = ?, description = ? WHERE id = ?',
         [$fields['name'], $fields['abbr'], $fields['cost'], $fields['fixed_price'], $fields['description'], (int) $addOn['id']]
     );
-    Audit::log('add_on_updated', 'add_on', (int) $addOn['id'], ['name' => $fields['name']]);
+    $changes = admin_changes($addOn, $fields, ['name' => 'Name', 'abbr' => 'Short name', 'cost' => 'Price (US$)', 'description' => 'Description']);
+    if ($changes !== []) {
+        Audit::log('add_on_updated', 'add_on', (int) $addOn['id'], ['name' => $fields['name'], 'changes' => $changes]);
+    }
     return admin_back('/admin/add-ons', 'Saved ' . $fields['name'] . '.');
 }
 

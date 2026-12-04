@@ -1,4 +1,4 @@
-<?php /** @var list<array<string,mixed>> $rows @var string $show @var int $open @var int $page @var int $pages @var int $total @var int $from @var int $to */ ?>
+<?php /** @var list<array<string,mixed>> $rows @var array{key: string, dir: string, sql: string, columns: array} $sort @var string $show @var int $open @var int $page @var int $pages @var int $total @var int $from @var int $to */ ?>
 <section class="card">
     <div class="card-head">
         <h1>Bookings</h1>
@@ -7,9 +7,14 @@
             <a href="/admin/bookings?show=open" class="<?= $show === 'open' ? 'current' : '' ?>">Not confirmed (<?= e($open) ?>)</a>
         </nav>
     </div>
-    <p class="muted">Every request sent through the booking form, newest first. Open one to see the customer's details and mark it confirmed once you have arranged it.</p>
+    <p class="muted">Every request sent through the booking form, newest first (click a column heading to sort). Open one to see the customer's details and mark it confirmed once you have arranged it.</p>
+    <?php $base = '/admin/bookings' . ($show === 'open' ? '?show=open' : ''); ?>
     <table>
-        <thead><tr><th>#</th><th>Requested</th><th>Customer</th><th>Vehicle</th><th>Pick up</th><th>Return</th><th>Days</th><th>Total</th><th>Status</th></tr></thead>
+        <thead><tr>
+            <?php foreach (['id' => '#', 'requested' => 'Requested', 'customer' => 'Customer', 'vehicle' => 'Vehicle', 'pick_up' => 'Pick up', 'return' => 'Return', 'days' => 'Days', 'total' => 'Total', 'status' => 'Status'] as $key => $label): ?>
+                <?= admin_sort_th($label, $key, $sort, $base) ?>
+            <?php endforeach; ?>
+        </tr></thead>
         <tbody>
         <?php foreach ($rows as $row): ?>
             <tr>
@@ -29,6 +34,6 @@
     <?php if ($total === 0): ?>
         <p class="muted">No bookings<?= $show === 'open' ? ' waiting to be confirmed' : ' yet' ?>.</p>
     <?php else: ?>
-        <?php $pageUrl = '/admin/bookings?' . ($show === 'open' ? 'show=open&' : '') . 'page='; include __DIR__ . '/../_pager.php'; ?>
+        <?php $pageUrl = admin_sorted_page_url($base, $sort); include __DIR__ . '/../_pager.php'; ?>
     <?php endif; ?>
 </section>

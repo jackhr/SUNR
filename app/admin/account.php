@@ -131,14 +131,22 @@ function admin_audit(Request $request): Response
     $total = (int) Db::value('SELECT COUNT(*) FROM admin_audit_log');
     $pages = max(1, (int) ceil($total / $perPage));
     $page = min($pages, max(1, (int) $request->query('page')));
+    $sort = admin_sort($request, [
+        'when' => [['l.id'], 'desc'],
+        'who' => [['u.name'], 'asc'],
+        'action' => [['l.action'], 'asc'],
+        'record' => [['l.entity_type', 'l.entity_id'], 'asc'],
+        'ip' => [['INET6_ATON(l.ip)'], 'asc'],
+    ], 'when', 'l.id DESC');
     $rows = Db::all(
-        'SELECT l.*, u.name AS admin_name, u.email AS admin_email
+        "SELECT l.*, u.name AS admin_name, u.email AS admin_email
            FROM admin_audit_log l LEFT JOIN admin_users u ON u.id = l.admin_id
-          ORDER BY l.id DESC LIMIT ? OFFSET ?',
+          ORDER BY {$sort['sql']} LIMIT ? OFFSET ?",
         [$perPage, ($page - 1) * $perPage]
     );
     return admin_render('audit', [
         'rows' => $rows,
+        'sort' => $sort,
         'page' => $page,
         'pages' => $pages,
         'total' => $total,

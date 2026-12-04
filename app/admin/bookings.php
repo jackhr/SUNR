@@ -20,6 +20,17 @@ function admin_bookings(Request $request): Response
     $total = (int) Db::value("SELECT COUNT(*) FROM order_requests o $where");
     $pages = max(1, (int) ceil($total / $perPage));
     $page = min(max(1, (int) $request->query('page')), $pages);
+    $sort = admin_sort($request, [
+        'id' => [['o.id'], 'desc'],
+        'requested' => [['o.created_at'], 'desc'],
+        'customer' => [['c.first_name', 'c.last_name'], 'asc'],
+        'vehicle' => [['v.name'], 'asc'],
+        'pick_up' => [['o.pick_up'], 'desc'],
+        'return' => [['o.drop_off'], 'desc'],
+        'days' => [['o.days'], 'desc'],
+        'total' => [['o.sub_total'], 'desc'],
+        'status' => [['o.confirmed'], 'asc'],   // New first
+    ], 'id', 'o.id DESC');
     $rows = Db::all(
         "SELECT o.id, o.created_at, o.pick_up, o.drop_off, o.pick_up_location, o.days, o.sub_total, o.confirmed,
                 c.first_name, c.last_name, v.name AS vehicle_name
@@ -27,11 +38,12 @@ function admin_bookings(Request $request): Response
            LEFT JOIN contact_info c ON c.id = o.contact_info_id
            LEFT JOIN vehicles v ON v.id = o.car_id
            $where
-          ORDER BY o.id DESC LIMIT ? OFFSET ?",
+          ORDER BY {$sort['sql']} LIMIT ? OFFSET ?",
         [$perPage, ($page - 1) * $perPage]
     );
     return admin_render('bookings/index', [
         'rows' => $rows,
+        'sort' => $sort,
         'show' => $show,
         'page' => $page,
         'pages' => $pages,

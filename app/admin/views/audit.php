@@ -1,8 +1,15 @@
-<?php /** @var list<array<string,mixed>> $rows @var int $page @var int $pages @var int $total @var int $from @var int $to */ ?>
+<?php /** @var list<array<string,mixed>> $rows @var array{key: string, dir: string, sql: string, columns: array} $sort @var int $page @var int $pages @var int $total @var int $from @var int $to */ ?>
 <section class="card">
     <h1>Audit log</h1>
     <table class="audit">
-        <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Details</th><th>IP</th></tr></thead>
+        <thead><tr>
+            <?= admin_sort_th('When', 'when', $sort, '/admin/audit') ?>
+            <?= admin_sort_th('Who', 'who', $sort, '/admin/audit') ?>
+            <?= admin_sort_th('Action', 'action', $sort, '/admin/audit') ?>
+            <?= admin_sort_th('Record', 'record', $sort, '/admin/audit') ?>
+            <th>Details</th>
+            <?= admin_sort_th('IP', 'ip', $sort, '/admin/audit') ?>
+        </tr></thead>
         <tbody>
         <?php foreach ($rows as $row): ?>
             <tr>
@@ -35,6 +42,6 @@
     <?php if ($total === 0): ?>
         <p class="muted">Nothing has been recorded yet.</p>
     <?php else: ?>
-        <?php $pageUrl = '/admin/audit?page='; include __DIR__ . '/_pager.php'; ?>
+        <?php $pageUrl = admin_sorted_page_url('/admin/audit', $sort); include __DIR__ . '/_pager.php'; ?>
     <?php endif; ?>
 </section>

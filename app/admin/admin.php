@@ -85,6 +85,46 @@ function admin_changes(array $before, array $after, array $labels, array $flags 
     return $changes;
 }
 
+/**
+ * Sorting a long (paged) list on the server, from ?sort=<column>&dir=asc|desc. Only the listed columns are
+ * accepted, so the SQL below is never built from what the browser sent.
+ *
+ * @param array<string, array{0: list<string>, 1: 'asc'|'desc'}> $columns key => [SQL expressions, first direction]
+ * @param string $tieBreak SQL appended last so pages stay stable (e.g. "o.id DESC")
+ * @return array{key: string, dir: string, sql: string, columns: array<string, array{0: list<string>, 1: string}>}
+ */
+function admin_sort(\Core\Request $request, array $columns, string $default, string $tieBreak): array
+{
+    $key = $request->query('sort');
+    if (!isset($columns[$key])) {
+        $key = $default;
+    }
+    $dir = in_array($request->query('dir'), ['asc', 'desc'], true) ? $request->query('dir') : $columns[$key][1];
+    $sql = implode(', ', array_map(static fn (string $expr): string => $expr . ' ' . strtoupper($dir), $columns[$key][0]));
+    return ['key' => $key, 'dir' => $dir, 'sql' => $sql . ', ' . $tieBreak, 'columns' => $columns];
+}
+
+/**
+ * A sortable column heading for a list sorted by admin_sort(): a link that sorts by this column (or flips the
+ * direction when it is already the sort). $base is the list's URL with any filter, e.g. "/admin/bookings?show=open".
+ * @param array{key: string, dir: string, columns: array<string, array{0: list<string>, 1: string}>} $sort
+ */
+function admin_sort_th(string $label, string $key, array $sort, string $base): string
+{
+    $on = $sort['key'] === $key;
+    $dir = $on ? ($sort['dir'] === 'asc' ? 'desc' : 'asc') : $sort['columns'][$key][1];
+    $url = $base . (str_contains($base, '?') ? '&' : '?') . 'sort=' . rawurlencode($key) . '&dir=' . $dir;
+    $ariaSort = $on ? ($sort['dir'] === 'asc' ? 'ascending' : 'descending') : 'none';
+    return '<th aria-sort="' . $ariaSort . '"><a class="th-sort' . ($on ? ' current' : '') . '" href="' . e($url) . '" data-swap'
+        . ($on ? ' data-dir="' . e($sort['dir']) . '"' : '') . '>' . e($label) . '</a></th>';
+}
+
+/** The list URL with its sort, for the page links: "<base>[?|&]sort=…&dir=…&page=". */
+function admin_sorted_page_url(string $base, array $sort): string
+{
+    return $base . (str_contains($base, '?') ? '&' : '?') . 'sort=' . rawurlencode($sort['key']) . '&dir=' . $sort['dir'] . '&page=';
+}
+
 /** URL of a file in public/admin/assets/, with a version stamp so browsers pick up edits. */
 function admin_asset(string $file): string
 {

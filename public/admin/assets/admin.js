@@ -55,16 +55,28 @@
 
     async function submitInBackground(form, submitter) {
         if (busy) return;
-        busy = true;
         const data = new FormData(form);
         if (submitter && submitter.name) data.append(submitter.name, submitter.value);
         form.setAttribute('aria-busy', 'true');
         if (submitter) submitter.disabled = true;
+        await loadInBackground(form.action, { method: 'POST', body: data }, false);
+        form.removeAttribute('aria-busy');
+        if (submitter && submitter.isConnected) submitter.disabled = false;
+    }
+
+    /**
+     * Fetches an admin page (a form's answer, or a link such as a sortable column heading) and swaps its content
+     * in. keepScroll: stay where you are even when the address changes (sorting); otherwise a new address
+     * starts at the top.
+     */
+    async function loadInBackground(url, options, keepScroll) {
+        if (busy) return;
+        busy = true;
         const scroll = window.scrollY;
         const focusKey = document.activeElement?.closest('[data-id]')?.dataset.id;
 
         try {
-            const response = await fetch(form.action, { method: 'POST', body: data, credentials: 'same-origin' });
+            const response = await fetch(url, { ...options, credentials: 'same-origin' });
             const type = response.headers.get('Content-Type') || '';
             if (!response.ok) {
                 // Session ended, form expired, upload too large…: the server explains in plain text.
@@ -91,16 +103,23 @@
             $('.admin-main').replaceWith(document.adoptNode(main));
             init(document);
             flashes.forEach((el) => toast(el));
-            window.scrollTo(0, sameUrl ? scroll : 0);
+            window.scrollTo(0, sameUrl || keepScroll ? scroll : 0);
             if (focusKey) $(`[data-id="${CSS.escape(focusKey)}"] .drag-handle`)?.focus({ preventScroll: true });
         } catch (error) {
             toast('Could not reach the server. Check your connection and try again.', 'error');
         } finally {
             busy = false;
-            form.removeAttribute('aria-busy');
-            if (submitter && submitter.isConnected) submitter.disabled = false;
         }
     }
+
+    // Links marked data-swap (column headings that sort a long list on the server) load without a reload.
+    document.addEventListener('click', (event) => {
+        const link = event.target.closest('a[data-swap]');
+        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (!window.fetch || !window.DOMParser || new URL(link.href).origin !== window.location.origin) return;
+        event.preventDefault();
+        loadInBackground(link.href, { method: 'GET' }, true);
+    });
 
     document.addEventListener('submit', (event) => {
         const form = event.target;
@@ -304,6 +323,62 @@
     }
 
     // ---------------------------------------------------------------------------------------------------
+    // Short tables (table[data-sort-table="<name>"]) sort in the browser by their column headings
+    // (.th-sort[data-col], optional data-type="number" and data-first="desc"). A cell's data-sort-value is used
+    // when given, otherwise its text. Ties keep the server's order. The choice is remembered in this browser.
+
+    function initSortTables(root) {
+        $$('table[data-sort-table]', root).forEach((table) => {
+            const body = table.tBodies[0];
+            if (!body) return;
+            const storeKey = 'sunr-admin-sort-' + table.dataset.sortTable;
+            const rows = [...body.rows];
+            rows.forEach((row, i) => { row.dataset.serverOrder = String(i); });
+            const value = (row, col) => {
+                const cell = row.cells[col];
+                return cell ? (cell.dataset.sortValue ?? cell.textContent.trim()) : '';
+            };
+            let sort = null;
+            try { sort = JSON.parse(localStorage.getItem(storeKey) || 'null'); } catch (e) { sort = null; }
+
+            const apply = () => {
+                const button = sort && $(`.th-sort[data-col="${Number(sort.col)}"]`, table);
+                if (!button) sort = null;
+                const number = button?.dataset.type === 'number';
+                const sign = sort?.dir === 'desc' ? -1 : 1;
+                [...body.rows].sort((a, b) => {
+                    if (sort) {
+                        const x = value(a, sort.col);
+                        const y = value(b, sort.col);
+                        const d = number ? (parseFloat(x) || 0) - (parseFloat(y) || 0)
+                            : x.localeCompare(y, undefined, { numeric: true, sensitivity: 'base' });
+                        if (d) return sign * d;
+                    }
+                    return a.dataset.serverOrder - b.dataset.serverOrder;
+                }).forEach((row) => body.append(row));
+                $$('.th-sort[data-col]', table).forEach((b) => {
+                    const on = sort && b === button;
+                    b.classList.toggle('current', !!on);
+                    if (on) b.dataset.dir = sort.dir; else delete b.dataset.dir;
+                    b.closest('th')?.setAttribute('aria-sort', on ? (sort.dir === 'desc' ? 'descending' : 'ascending') : 'none');
+                });
+            };
+
+            table.addEventListener('click', (event) => {
+                const button = event.target.closest('.th-sort[data-col]');
+                if (!button) return;
+                const col = Number(button.dataset.col);
+                sort = sort && sort.col === col
+                    ? { col, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+                    : { col, dir: button.dataset.first === 'desc' ? 'desc' : 'asc' };
+                try { localStorage.setItem(storeKey, JSON.stringify(sort)); } catch (e) { /* not remembered: fine */ }
+                apply();
+            });
+            apply();
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------------
     // Vehicle photo: show the chosen file in place of the current photo before saving.
 
     function initPhotoPreview(root) {
@@ -324,6 +399,7 @@
 
     function init(root) {
         initVehicles(root);
+        initSortTables(root);
         initPhotoPreview(root);
     }
 

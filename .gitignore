@@ -1,5 +1,7 @@
 # Server-only: secrets and client data. Never in git, never touched by a deploy.
 /.env
+/.env.*
+!/.env.example
 /storage/*
 !/storage/.gitkeep
 /public/uploads/*
@@ -16,5 +18,3 @@
 .claude/
 .DS_Store
 
-# Local copy of the settings for running the site on this machine (rename to .env to use it).
-/.env.local

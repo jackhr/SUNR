@@ -15,3 +15,6 @@
 # Local tools
 .claude/
 .DS_Store
+
+# Local copy of the settings for running the site on this machine (rename to .env to use it).
+/.env.local

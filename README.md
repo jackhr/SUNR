@@ -29,7 +29,7 @@ portal; everything else on the pages is plain HTML in `app/pages/`. Built on Tro
   ones not yet confirmed and mark them confirmed. "View as the customer" opens their confirmation page.
 - **Vehicles:** name, type, prices (US$ and EC$), collision insurance rate, seats, bags, doors, 4WD/AC/manual,
   photo (saved as AVIF), and multi-day discounts ("N days or more: this daily price"). Shown as tiles or a list,
-  sortable by home page order, name, price or bookings (the choice is remembered in that browser).
+  in home page order; the list can also be sorted by name, price or bookings (click a column heading).
   Vehicles are never deleted, because old bookings point at them: untick **Bookable** to take one off the site
   (it then appears nowhere, home page included).
 - **Home page lineup:** on the Vehicles page itself. The star on each bookable vehicle adds it to the home page

@@ -38,12 +38,7 @@ $status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span cla
     <p class="muted">Bookable vehicles appear on the booking page; hidden ones appear nowhere on the site. ★ = on the home page: click a star to add or remove a vehicle (new ones go to the end).</p>
 
     <div class="sort-bar" data-sort-bar hidden>
-        <span class="muted">Sort by</span>
-        <button type="button" class="sort-button" data-sort="home">Home page</button>
-        <button type="button" class="sort-button" data-sort="name">Name</button>
-        <button type="button" class="sort-button" data-sort="price">Price</button>
-        <button type="button" class="sort-button" data-sort="bookings">Bookings</button>
-        <span class="muted sort-hint" data-sort-hint>Sort by Home page to drag the home page order.</span>
+        <span class="muted sort-hint" data-sort-hint>Click the Home page column heading to reorder the home page.</span>
         <span class="muted sort-hint" data-drag-hint>Drag ⠿ to reorder the home page (or focus it and use the arrow keys).</span>
 <?php if ($lineupCount > 1): ?>
         <span class="price-order" data-price-order>

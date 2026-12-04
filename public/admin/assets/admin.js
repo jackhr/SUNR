@@ -125,7 +125,7 @@
 
 
     // ---------------------------------------------------------------------------------------------------
-    // Vehicles page: sort (remembered in this browser), and, when sorted by Home page, drag the home page
+    // Vehicles page: sort the list by its headings (remembered in this browser), and, in home page order, drag the home page
     // vehicles (★) into order: by the handle with mouse, pen or touch, or arrow keys on the handle. Each new
     // order is posted through the hidden [data-lineup-form], which saves in the background.
 
@@ -148,7 +148,8 @@
         const grid = box.dataset.layout === 'grid';
         const items = () => [...box.children];
         const lineup = () => items().filter((el) => el.classList.contains('is-lineup'));
-        let sort = readSort();
+        // Tiles always show the home page order; the list sorts by its column headings (remembered).
+        let sort = grid ? { key: 'home', dir: 'asc' } : readSort();
 
         const byName = (a, b) => a.dataset.name.localeCompare(b.dataset.name) || a.dataset.id - b.dataset.id;
         const homeRank = (el) => (el.dataset.home === '' ? 1e6 : +el.dataset.home);

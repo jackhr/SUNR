@@ -52,12 +52,13 @@ Needs PHP 8.1+ (with `mysqli` and `gd`) and a local MySQL or MariaDB (MAMP is fi
 cp .env.example .env              # set APP_ENV=local, APP_URL=http://127.0.0.1:8080, your DB_* values, MAIL_DRIVER=log
 php core/bin/migrate.php          # creates all tables in an empty database
 mysql -u USER -p DB_NAME < database/seeds/0001_sample_data.sql   # sample vehicles and add-ons (local only)
+php app/bin/import-vehicle-photos.php                            # vehicle photos into public/uploads/vehicles/
 php core/bin/create-admin.php you@example.com "Your Name"        # asks for a password
 php -S 127.0.0.1:8080 -t public public/index.php
 ```
 
-Then open http://127.0.0.1:8080 and http://127.0.0.1:8080/admin. Vehicle photos are not in git: copy
-`public/uploads/vehicles/` from the server (or a backup) to see them locally. With `MAIL_DRIVER=log`, emails are
+Then open http://127.0.0.1:8080 and http://127.0.0.1:8080/admin. Vehicle photos are not in git; the import
+script above fetches the original set (photos changed later in the admin are only on the server). With `MAIL_DRIVER=log`, emails are
 written to `storage/logs/mail.log` instead of being sent.
 
 Before pushing, run `php core/bin/check-layout.php` (it checks the repo still matches the standard layout).
@@ -94,16 +95,19 @@ A direct push to `main` is never deployed. Log: `storage/logs/deploy.log`. Deplo
      to you. Leave it empty to send nothing and only log.
 4. Point the domain's document root at `…/staging/public` (untick "Share document root") and set its PHP
    version in MultiPHP Manager. If cPanel changes `public/.htaccess`, commit that change so the checkout stays clean.
-5. Vehicle photos: copy the `vehicles` folder into `public/uploads/` so the checkout has
-   `public/uploads/vehicles/700/*.avif` (shown on the site) and `public/uploads/vehicles/original/*.jpg`.
-6. In Terminal:
-   - `php core/bin/migrate.php --mark-applied=site/0001_baseline.sql` (the tables already exist), then
-     `php core/bin/migrate.php` (runs `0002_vehicles_image.sql`, which points each vehicle at its photo, plus
-     core's admin tables).
+5. In Terminal, from the checkout:
+   - `php core/bin/migrate.php --mark-applied=site/0001_baseline.sql` first (the tables already exist and the
+     file would fail on them), then `php core/bin/migrate.php` (runs `0002_vehicles_image.sql`, which points each
+     vehicle at its photo, plus core's admin tables).
+   - `php app/bin/import-vehicle-photos.php`: puts the vehicle photos in `public/uploads/vehicles/` (`700/` for
+     the site, `original/`) and checks every vehicle has one. It downloads them from GitHub, from the last commit
+     that still had the old `assets/` folder (the old repo kept them in Git LFS, so a clone only has placeholders;
+     no git-lfs is needed). To copy from the old site's folder on the server instead, give that folder:
+     `php app/bin/import-vehicle-photos.php /path/to/old/site`. `--dry-run` shows what it would do.
    - `php core/bin/create-admin.php <email> "<name>"`.
-7. Doorbell: generate a secret (`openssl rand -hex 32`), put it in the checkout's `.env` as `DEPLOY_SECRET=…` and
+6. Doorbell: generate a secret (`openssl rand -hex 32`), put it in the checkout's `.env` as `DEPLOY_SECRET=…` and
    in the GitHub repo as the Actions secret `DEPLOY_SECRET` (same value for staging and production).
-8. Optional: cPanel → Cron Jobs → every 15 minutes, a safety net that retries a deploy if a ring was lost (without it, re-run the failed `deploy` job on GitHub):
+7. Optional: cPanel → Cron Jobs → every 15 minutes, a safety net that retries a deploy if a ring was lost (without it, re-run the failed `deploy` job on GitHub):
    `/bin/bash /home/<cpanel user>/sites/sunreefrentals.com/staging/core/bin/deploy.sh`
 
 Old addresses keep working: `/about/`, `/faq/index.php`, `/book-now.php`, `/assets/images/…` and the like

@@ -36,11 +36,13 @@ return static function (AdminRoutes $admin): void {
 
     // Vehicles, their photos and multi-day discounts.
     $admin->get('/vehicles', 'admin_vehicles');
+    $admin->post('/home-page/order', 'admin_home_page_order');
+    $admin->post('/home-page/add', 'admin_home_page_add');
+    $admin->post('/home-page/{id}/remove', 'admin_home_page_remove');
     $admin->get('/vehicles/new', 'admin_vehicle_new');
     $admin->post('/vehicles', 'admin_vehicle_create');
     $admin->get('/vehicles/{id}', 'admin_vehicle_edit');
     $admin->post('/vehicles/{id}', 'admin_vehicle_update');
-    $admin->post('/vehicles/{id}/home', 'admin_vehicle_home');
     $admin->post('/vehicles/{id}/discounts', 'admin_vehicle_discount_add');
     $admin->post('/vehicles/{id}/discounts/{discountId}', 'admin_vehicle_discount_update');
     $admin->post('/vehicles/{id}/discounts/{discountId}/delete', 'admin_vehicle_discount_delete');

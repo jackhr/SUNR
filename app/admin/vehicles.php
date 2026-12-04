@@ -16,8 +16,8 @@ use Core\Uploads;
  * bookings point at them); untick "Bookable" to take one off the site.
  *
  * Home page: vehicles.landing_order holds each bookable vehicle's place in the lineup (1, 2, 3…; NULL = not on
- * the home page). Nobody types positions: the form only says on/off (new ones go to the end) and the Vehicles
- * page moves them up and down. Every change renumbers the lineup, so there are never gaps or duplicates.
+ * the home page). It is managed in one place, the Home page panel on the Vehicles page: add, drag to reorder,
+ * remove. Every change renumbers the lineup, so there are never gaps or duplicates; hiding a vehicle takes it off.
  */
 
 const VEHICLE_NUMBERS = [
@@ -51,7 +51,9 @@ function admin_vehicles(Request $request): Response
     }
     $view = Session::get('admin_vehicles_view') === 'list' ? 'list' : 'tiles';
     $lineup = array_values(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] !== null));
-    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'lineup' => $lineup, 'view' => $view], 'Vehicles');
+    usort($lineup, static fn (array $a, array $b): int => (int) $a['landing_order'] <=> (int) $b['landing_order']);
+    $addable = array_values(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] === null && (int) $v['showing'] === 1));
+    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'lineup' => $lineup, 'addable' => $addable, 'view' => $view], 'Vehicles');
 }
 
 function admin_vehicle_new(Request $request): Response
@@ -81,20 +83,15 @@ function admin_vehicle_create(Request $request): Response
     if ($error !== null) {
         return admin_back('/admin/vehicles/new', $error, 'error');
     }
-    $onHome = $request->input('on_home') === '1' && $fields['showing'] === 1;
     $fields['slug'] = admin_vehicle_slug($fields['name']);
-    $fields['landing_order'] = $onHome ? 1000 : null;   // end of the lineup; renumbered below
-    $id = Db::transaction(static function () use ($fields): int {
-        $columns = array_keys($fields);
-        Db::exec(
-            'INSERT INTO vehicles (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
-            array_values($fields)
-        );
-        $id = Db::insertId();
-        admin_vehicles_renumber();
-        return $id;
-    });
-    Audit::log('vehicle_added', 'vehicle', $id, ['name' => $fields['name']] + ($onHome ? ['home_page' => 'added'] : []));
+    $fields['landing_order'] = null;   // added to the home page from the Vehicles page
+    $columns = array_keys($fields);
+    Db::exec(
+        'INSERT INTO vehicles (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', array_fill(0, count($columns), '?')) . ')',
+        array_values($fields)
+    );
+    $id = Db::insertId();
+    Audit::log('vehicle_added', 'vehicle', $id, ['name' => $fields['name']]);
     $photoError = admin_vehicle_save_photo($request, $id);
     return $photoError === null
         ? admin_back('/admin/vehicles/' . $id, 'Added ' . $fields['name'] . '.')
@@ -113,10 +110,7 @@ function admin_vehicle_update(Request $request, array $params): Response
     if ($error !== null) {
         return admin_back('/admin/vehicles/' . $id, $error, 'error');
     }
-    // Home page: off when unticked or not bookable; a vehicle already on keeps its place; a new one goes last.
-    $onHome = $request->input('on_home') === '1' && $fields['showing'] === 1;
-    $fields['landing_order'] = !$onHome ? null : ($before['landing_order'] ?? 1000);
-
+    // The home page place is managed on the Vehicles page; unticking Bookable takes it off (renumber below).
     Db::transaction(static function () use ($fields, $id): void {
         $set = implode(', ', array_map(static fn (string $c): string => "`$c` = ?", array_keys($fields)));
         Db::exec("UPDATE vehicles SET $set WHERE id = ?", [...array_values($fields), $id]);
@@ -135,7 +129,6 @@ function admin_vehicle_update(Request $request, array $params): Response
 
 /**
  * Reads and checks the vehicle form. Returns [columns => values, null] or [null, message].
- * (The home page tick box is read by the caller: it is not a column.)
  * @return array{0: ?array<string, mixed>, 1: ?string}
  */
 function admin_vehicle_fields(Request $request): array
@@ -226,37 +219,64 @@ function admin_vehicles_renumber(?array $order = null): void
     }
 }
 
-/** Move a vehicle up or down the home page lineup, or take it off. @param array<string, string> $params */
-function admin_vehicle_home(Request $request, array $params): Response
+/** Records the lineup change in the audit log. @param array<int, string> $before */
+function admin_vehicles_lineup_logged(array $before, int $id): void
+{
+    $after = admin_vehicles_lineup();
+    if ($after !== $before) {
+        Audit::log('home_page_order_changed', 'vehicle', $id, ['changes' => ['Home page' => [
+            $before === [] ? '—' : implode(', ', $before),
+            $after === [] ? '—' : implode(', ', $after),
+        ]]]);
+    }
+}
+
+/** New order from dragging: order[] = vehicle ids, top first. Ids not in the lineup are ignored. */
+function admin_home_page_order(Request $request): Response
+{
+    $before = admin_vehicles_lineup();
+    $sent = $request->post['order'] ?? [];
+    $sent = is_array($sent) ? array_map('intval', $sent) : [];
+    $current = array_map('intval', array_keys($before));
+    $order = array_values(array_unique(array_filter($sent, static fn (int $id): bool => in_array($id, $current, true))));
+    $order = array_merge($order, array_values(array_diff($current, $order)));   // anything the page missed stays, at the end
+    Db::transaction(static fn () => admin_vehicles_renumber($order));
+    admin_vehicles_lineup_logged($before, $order[0] ?? 0);
+    return admin_back('/admin/vehicles', 'Home page order saved.');
+}
+
+/** Add a bookable vehicle to the end of the lineup. */
+function admin_home_page_add(Request $request): Response
+{
+    $id = (int) $request->input('vehicle_id');
+    $vehicle = vehicle_find_bookable($id);
+    if ($vehicle === null) {
+        return admin_back('/admin/vehicles', 'Choose a bookable vehicle to add.', 'error');
+    }
+    $before = admin_vehicles_lineup();
+    if (isset($before[$id])) {
+        return admin_back('/admin/vehicles', $vehicle['name'] . ' is already on the home page.');
+    }
+    Db::transaction(static fn () => admin_vehicles_renumber([...array_map('intval', array_keys($before)), $id]));
+    admin_vehicles_lineup_logged($before, $id);
+    return admin_back('/admin/vehicles', 'Added ' . $vehicle['name'] . ' to the home page.');
+}
+
+/** Take a vehicle off the home page. @param array<string, string> $params */
+function admin_home_page_remove(Request $request, array $params): Response
 {
     $id = (int) $params['id'];
-    $move = $request->input('move');
     $before = admin_vehicles_lineup();
-    $ids = array_map('intval', array_keys($before));
-    $at = array_search($id, $ids, true);
-    if ($at === false || !in_array($move, ['up', 'down', 'remove'], true)) {
-        return admin_back('/admin/vehicles', 'That vehicle is not on the home page.', 'error');
+    if (!isset($before[$id])) {
+        return admin_back('/admin/vehicles');
     }
-    if ($move === 'remove') {
-        array_splice($ids, $at, 1);
-        Db::transaction(static function () use ($id, $ids): void {
-            Db::exec('UPDATE vehicles SET landing_order = NULL WHERE id = ?', [$id]);
-            admin_vehicles_renumber($ids);
-        });
-    } else {
-        $to = $move === 'up' ? $at - 1 : $at + 1;
-        if ($to < 0 || $to >= count($ids)) {
-            return admin_back('/admin/vehicles');
-        }
-        [$ids[$at], $ids[$to]] = [$ids[$to], $ids[$at]];
-        Db::transaction(static fn () => admin_vehicles_renumber($ids));
-    }
-    $after = admin_vehicles_lineup();
-    Audit::log('home_page_order_changed', 'vehicle', $id, ['changes' => ['Home page' => [
-        $before === [] ? '—' : implode(', ', $before),
-        $after === [] ? '—' : implode(', ', $after),
-    ]]]);
-    return admin_back('/admin/vehicles', $move === 'remove' ? 'Taken off the home page.' : 'Home page order saved.');
+    $rest = array_values(array_diff(array_map('intval', array_keys($before)), [$id]));
+    Db::transaction(static function () use ($id, $rest): void {
+        Db::exec('UPDATE vehicles SET landing_order = NULL WHERE id = ?', [$id]);
+        admin_vehicles_renumber($rest);
+    });
+    admin_vehicles_lineup_logged($before, $id);
+    return admin_back('/admin/vehicles', 'Took ' . $before[$id] . ' off the home page.');
 }
 
 // ---------------------------------------------------------------------------------------------------------

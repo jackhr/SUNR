@@ -4,7 +4,7 @@
     <?php if ($error !== ''): ?>
         <p class="flash flash-error"><?= e($error) ?></p>
     <?php endif; ?>
-    <form method="post" action="/admin/login">
+    <form method="post" action="/admin/login" data-reload>
         <?= csrf_field() ?>
         <label>Email
             <input type="email" name="email" value="<?= e($email) ?>" required autofocus autocomplete="username">

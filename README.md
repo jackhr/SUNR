@@ -31,8 +31,10 @@ portal; everything else on the pages is plain HTML in `app/pages/`. Built on Tro
   photo (saved as AVIF), and multi-day discounts ("N days or more: this daily price"). Shown as tiles or a list.
   Vehicles are never deleted, because old bookings point at them: untick **Bookable** to take one off the site
   (it then appears nowhere, home page included).
-- **Home page lineup:** tick "Show on the home page" on a vehicle to add it at the end; reorder or remove in the
-  Home page panel under the vehicle list. Positions renumber themselves, so there are never two at the same place.
+- **Home page lineup:** all in the Home page panel under the vehicle list: add a bookable vehicle (it goes to the
+  end), drag by the handle to reorder (or arrow keys on the handle), remove. Positions renumber themselves.
+- Saving never reloads the page: forms are sent in the background and the result appears in place, with the
+  message as a pop-up at the bottom (`public/admin/assets/admin.js`). Logging in and out are normal page loads.
 - **Audit log:** every change, with what it was before and after.
 - **Add-ons:** name, short name for the booking steps, price and description. Collision insurance is charged per
   day at each vehicle's own insurance rate (set on the vehicle); every other add-on is a one-off price.

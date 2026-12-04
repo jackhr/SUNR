@@ -53,26 +53,41 @@
 <?php endif; ?>
 </section>
 
-<section class="card">
+<section class="card" id="home-page">
     <h2 class="card-title">Home page</h2>
-    <p class="muted">These vehicles appear on the home page, in this order. To add one, open it and tick "Show on the home page"; it goes to the end.</p>
+    <p class="muted">These vehicles appear on the home page, in this order. Drag them by the handle to reorder (or focus the handle and use the arrow keys). Only bookable vehicles can be added.</p>
 <?php if ($lineup === []): ?>
-    <p class="muted">No vehicles are on the home page.</p>
+    <p class="muted">No vehicles are on the home page yet.</p>
 <?php else: ?>
-    <ol class="home-lineup">
-    <?php foreach ($lineup as $i => $v): $last = $i === count($lineup) - 1; ?>
-        <li>
+    <form method="post" action="/admin/home-page/order" id="lineup-order" data-lineup-form>
+        <?= csrf_field() ?>
+    </form>
+    <ol class="home-lineup" data-lineup>
+    <?php foreach ($lineup as $i => $v): ?>
+        <li class="lineup-item" data-id="<?= e($v['id']) ?>">
+            <button type="button" class="drag-handle" aria-label="Move <?= e($v['name']) ?> (drag, or use the arrow keys)" title="Drag to reorder"><span aria-hidden="true">⠿</span></button>
             <span class="lineup-pos"><?= e($i + 1) ?></span>
-            <img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt="">
+            <img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt="" draggable="false">
             <span class="lineup-name"><a href="/admin/vehicles/<?= e($v['id']) ?>"><?= e($v['name']) ?></a> <span class="muted"><?= e($v['type']) ?> · US$<?= e($v['base_price_USD']) ?>/day</span></span>
-            <form method="post" action="/admin/vehicles/<?= e($v['id']) ?>/home" class="inline lineup-actions">
+            <form method="post" action="/admin/home-page/<?= e($v['id']) ?>/remove" class="inline">
                 <?= csrf_field() ?>
-                <button type="submit" name="move" value="up" class="small secondary" title="Move up"<?= $i === 0 ? ' disabled' : '' ?>>↑ Up</button>
-                <button type="submit" name="move" value="down" class="small secondary" title="Move down"<?= $last ? ' disabled' : '' ?>>↓ Down</button>
-                <button type="submit" name="move" value="remove" class="small danger" title="Take off the home page">Remove</button>
+                <button type="submit" class="small danger" title="Take off the home page">Remove</button>
             </form>
         </li>
     <?php endforeach; ?>
     </ol>
+<?php endif; ?>
+<?php if ($addable !== []): ?>
+    <form method="post" action="/admin/home-page/add" class="inline lineup-add">
+        <?= csrf_field() ?>
+        <label for="lineup-add-vehicle" class="visually-hidden">Vehicle to add</label>
+        <select name="vehicle_id" id="lineup-add-vehicle" required>
+            <option value="">Add a vehicle to the home page…</option>
+            <?php foreach ($addable as $v): ?>
+                <option value="<?= e($v['id']) ?>"><?= e($v['name'] . ' (' . $v['type'] . ', US$' . $v['base_price_USD'] . '/day)') ?></option>
+            <?php endforeach; ?>
+        </select>
+        <button type="submit" class="small">Add</button>
+    </form>
 <?php endif; ?>
 </section>

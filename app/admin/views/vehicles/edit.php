@@ -21,9 +21,11 @@ $check = static fn (string $f): string => (int) $vehicle[$f] === 1 ? ' checked' 
                     <label>Bags <input type="number" name="bags" value="<?= e($vehicle['bags']) ?>" min="0" max="99"></label>
                     <label>Doors <input type="number" name="doors" value="<?= e($vehicle['doors']) ?>" min="1" max="127" required></label>
                 </div>
+                <?php if (!$isNew): ?>
+                    <p class="muted"><?= $vehicle['landing_order'] !== null ? e('On the home page, position ' . $vehicle['landing_order'] . '.') : 'Not on the home page.' ?> <a href="/admin/vehicles#home-page">Manage the home page lineup</a></p>
+                <?php endif; ?>
                 <div class="checks">
                     <label class="check"><input type="checkbox" name="showing" value="1"<?= $check('showing') ?>> Bookable (shown on the booking page)</label>
-                    <label class="check"><input type="checkbox" name="on_home" value="1"<?= $vehicle['landing_order'] !== null ? ' checked' : '' ?>> Show on the home page<?php if ($vehicle['landing_order'] !== null): ?> <span class="muted">(position <?= e($vehicle['landing_order']) ?>; change the order on the Vehicles page)</span><?php else: ?> <span class="muted">(added at the end; only bookable vehicles appear there)</span><?php endif; ?></label>
                     <label class="check"><input type="checkbox" name="ac" value="1"<?= $check('ac') ?>> Air conditioning</label>
                     <label class="check"><input type="checkbox" name="4wd" value="1"<?= $check('4wd') ?>> 4WD</label>
                     <label class="check"><input type="checkbox" name="manual" value="1"<?= $check('manual') ?>> Manual transmission</label>

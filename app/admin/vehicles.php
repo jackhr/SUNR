@@ -16,8 +16,9 @@ use Core\Uploads;
  * bookings point at them); untick "Bookable" to take one off the site.
  *
  * Home page: vehicles.landing_order holds each bookable vehicle's place in the lineup (1, 2, 3…; NULL = not on
- * the home page). It is managed in one place, the Home page panel on the Vehicles page: add, drag to reorder,
- * remove. Every change renumbers the lineup, so there are never gaps or duplicates; hiding a vehicle takes it off.
+ * the home page). It is managed on the Vehicles page: the star adds or removes a vehicle (new ones go to the end) and,
+ * sorted by Home page, the lineup is dragged into order. Every change renumbers the lineup, so there are never gaps
+ * or duplicates; hiding a vehicle takes it off.
  */
 
 const VEHICLE_NUMBERS = [
@@ -42,18 +43,15 @@ function admin_vehicles(Request $request): Response
 {
     $vehicles = Db::all(
         'SELECT v.*, (SELECT COUNT(*) FROM order_requests o WHERE o.car_id = v.id) AS bookings
-           FROM vehicles v ORDER BY v.showing DESC, v.landing_order IS NULL, v.landing_order, v.base_price_USD, v.name'
-    );
+           FROM vehicles v ORDER BY v.landing_order IS NULL, v.landing_order, v.showing DESC, v.name, v.id'
+    );   // = the "Home page" sort in admin.js: lineup in order, then bookable, then hidden
     // Tiles (default) or list; ?view= switches and is remembered for the rest of the session.
     $view = $request->query('view');
     if ($view === 'tiles' || $view === 'list') {
         Session::set('admin_vehicles_view', $view);
     }
     $view = Session::get('admin_vehicles_view') === 'list' ? 'list' : 'tiles';
-    $lineup = array_values(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] !== null));
-    usort($lineup, static fn (array $a, array $b): int => (int) $a['landing_order'] <=> (int) $b['landing_order']);
-    $addable = array_values(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] === null && (int) $v['showing'] === 1));
-    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'lineup' => $lineup, 'addable' => $addable, 'view' => $view], 'Vehicles');
+    return admin_render('vehicles/index', ['vehicles' => $vehicles, 'view' => $view], 'Vehicles');
 }
 
 function admin_vehicle_new(Request $request): Response

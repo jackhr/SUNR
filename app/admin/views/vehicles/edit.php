@@ -22,7 +22,7 @@ $check = static fn (string $f): string => (int) $vehicle[$f] === 1 ? ' checked' 
                     <label>Doors <input type="number" name="doors" value="<?= e($vehicle['doors']) ?>" min="1" max="127" required></label>
                 </div>
                 <?php if (!$isNew): ?>
-                    <p class="muted"><?= $vehicle['landing_order'] !== null ? e('On the home page, position ' . $vehicle['landing_order'] . '.') : 'Not on the home page.' ?> <a href="/admin/vehicles#home-page">Manage the home page lineup</a></p>
+                    <p class="muted"><?= $vehicle['landing_order'] !== null ? e('On the home page, position ' . $vehicle['landing_order'] . '.') : 'Not on the home page.' ?> <a href="/admin/vehicles">Change it on the Vehicles page</a> (★, and drag to reorder).</p>
                 <?php endif; ?>
                 <div class="checks">
                     <label class="check"><input type="checkbox" name="showing" value="1"<?= $check('showing') ?>> Bookable (shown on the booking page)</label>

@@ -123,59 +123,131 @@
     // A page swapped in by a background submit has its own address; going back to it reloads it properly.
     window.addEventListener('popstate', () => { if (swapped) window.location.reload(); });
 
+
     // ---------------------------------------------------------------------------------------------------
-    // Home page lineup: drag by the handle (mouse, pen or touch), or arrow keys on the handle. Each change
-    // posts the new order through the hidden #lineup-order form, which saves in the background.
+    // Vehicles page: sort (remembered in this browser), and, when sorted by Home page, drag the home page
+    // vehicles (★) into order: by the handle with mouse, pen or touch, or arrow keys on the handle. Each new
+    // order is posted through the hidden [data-lineup-form], which saves in the background.
 
-    function initLineup(root) {
-        const list = $('[data-lineup]', root);
-        const form = $('[data-lineup-form]', root);
-        if (!list || !form) return;
+    const SORT_KEY = 'sunr-admin-vehicles-sort';
+    const DEFAULT_DIR = { home: 'asc', name: 'asc', price: 'asc', bookings: 'desc' };
 
-        const items = () => $$('.lineup-item', list);
-        const order = () => items().map((li) => li.dataset.id);
-        const renumber = () => items().forEach((li, i) => { $('.lineup-pos', li).textContent = i + 1; });
+    function readSort() {
+        try {
+            const saved = JSON.parse(localStorage.getItem(SORT_KEY) || 'null');
+            if (saved && DEFAULT_DIR[saved.key] && (saved.dir === 'asc' || saved.dir === 'desc')) return saved;
+        } catch (e) { /* private mode or a bad value: use the default */ }
+        return { key: 'home', dir: 'asc' };
+    }
+
+    function initVehicles(root) {
+        const page = $('[data-vehicles-page]', root);
+        const box = page && $('[data-vehicles]', page);
+        if (!box) return;
+        const form = $('[data-lineup-form]', page);
+        const grid = box.dataset.layout === 'grid';
+        const items = () => [...box.children];
+        const lineup = () => items().filter((el) => el.classList.contains('is-lineup'));
+        let sort = readSort();
+
+        const byName = (a, b) => a.dataset.name.localeCompare(b.dataset.name) || a.dataset.id - b.dataset.id;
+        const homeRank = (el) => (el.dataset.home === '' ? 1e6 : +el.dataset.home);
+        const compare = {
+            // Home page order first, then the other bookable vehicles, then hidden ones (each by name).
+            home: (a, b) => homeRank(a) - homeRank(b) || b.dataset.showing - a.dataset.showing || byName(a, b),
+            name: byName,
+            price: (a, b) => a.dataset.price - b.dataset.price || byName(a, b),
+            bookings: (a, b) => a.dataset.bookings - b.dataset.bookings || byName(a, b),
+        };
+
+        function apply() {
+            const sign = sort.dir === 'desc' ? -1 : 1;
+            items().sort((a, b) => sign * compare[sort.key](a, b)).forEach((el) => box.append(el));
+            page.classList.toggle('is-home-sort', sort.key === 'home');
+            page.classList.toggle('no-lineup', lineup().length === 0);
+            $$('[data-sort]', page).forEach((button) => {
+                const on = button.dataset.sort === sort.key;
+                button.classList.toggle('current', on);
+                button.setAttribute('aria-pressed', on ? 'true' : 'false');
+                if (on && sort.key !== 'home') button.dataset.dir = sort.dir;
+                else delete button.dataset.dir;
+            });
+            $$('th[data-sort-th]', page).forEach((th) => {
+                const on = th.dataset.sortTh === sort.key;
+                th.setAttribute('aria-sort', !on ? 'none' : sort.dir === 'desc' ? 'descending' : 'ascending');
+            });
+        }
+
+        const bar = $('[data-sort-bar]', page);
+        if (bar) bar.hidden = false;
+        page.addEventListener('click', (event) => {
+            const button = event.target.closest('[data-sort]');
+            if (!button) return;
+            const key = button.dataset.sort;
+            sort = key === sort.key && key !== 'home'
+                ? { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' }
+                : { key, dir: DEFAULT_DIR[key] };
+            try { localStorage.setItem(SORT_KEY, JSON.stringify(sort)); } catch (e) { /* not remembered: fine */ }
+            apply();
+        });
+        apply();
+
+        // ---- Dragging the home page order (only while sorted by Home page) ----
+
+        const renumber = () => lineup().forEach((el, i) => {
+            el.dataset.home = String(i + 1);
+            const pos = $('.star-pos', el);
+            if (pos) pos.textContent = i + 1;
+        });
 
         let saveTimer = null;
         const save = (before) => {
-            if (order().join() === before.join()) return;
+            if (!form || lineup().map((el) => el.dataset.id).join() === before.join()) return;
             clearTimeout(saveTimer);
             saveTimer = setTimeout(() => {
-                $$('input[name="order[]"]', form).forEach((input) => input.remove());
-                order().forEach((id) => {
+                $$('input[name="order[]"]', form).forEach((input) => input.parentNode.removeChild(input));
+                lineup().forEach((el) => {
                     const input = document.createElement('input');
                     input.type = 'hidden';
                     input.name = 'order[]';
-                    input.value = id;
+                    input.value = el.dataset.id;
                     form.append(input);
                 });
-                list.classList.add('is-saving');
+                box.classList.add('is-saving');
                 form.requestSubmit();
             }, 400);
         };
 
-        list.addEventListener('pointerdown', (event) => {
+        // Is the pointer before this vehicle? Rows compare heights only; tiles read like text (rows top to
+        // bottom, then left to right within a row).
+        const isBefore = (e, el) => {
+            const r = el.getBoundingClientRect();
+            if (!grid) return e.clientY < r.top + r.height / 2;
+            if (e.clientY < r.top) return true;
+            if (e.clientY > r.bottom) return false;
+            return e.clientX < r.left + r.width / 2;
+        };
+
+        box.addEventListener('pointerdown', (event) => {
             const handle = event.target.closest('.drag-handle');
-            if (!handle || event.button !== 0) return;
-            const item = handle.closest('.lineup-item');
-            const before = order();
+            if (!handle || event.button !== 0 || sort.key !== 'home') return;
+            const item = handle.closest('.is-lineup');
+            if (!item) return;
+            const before = lineup().map((el) => el.dataset.id);
             event.preventDefault();
-            // Listen on the window, not the handle: moving the row in the page cancels any pointer capture.
+            // Listen on the window, not the handle: moving the item in the page cancels any pointer capture.
             item.classList.add('is-dragging');
             document.body.classList.add('is-dragging');
 
             const move = (e) => {
                 if (e.pointerId !== event.pointerId) return;
-                // Put the dragged item before the first other item whose middle is below the pointer.
-                const others = items().filter((li) => li !== item);
-                const next = others.find((li) => {
-                    const box = li.getBoundingClientRect();
-                    return e.clientY < box.top + box.height / 2;
-                });
+                const others = lineup().filter((el) => el !== item);
+                const next = others.find((el) => isBefore(e, el));
                 if (next) {
-                    if (item.nextElementSibling !== next) list.insertBefore(item, next);
-                } else if (list.lastElementChild !== item) {
-                    list.append(item);
+                    if (item.nextElementSibling !== next) box.insertBefore(item, next);
+                } else {
+                    const last = others[others.length - 1];
+                    if (last && last.nextElementSibling !== item) last.after(item);
                 }
                 renumber();
             };
@@ -193,14 +265,18 @@
             window.addEventListener('pointercancel', end);
         });
 
-        list.addEventListener('keydown', (event) => {
+        box.addEventListener('keydown', (event) => {
             const handle = event.target.closest('.drag-handle');
-            if (!handle || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+            const keys = grid ? ['ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight'] : ['ArrowUp', 'ArrowDown'];
+            if (!handle || !keys.includes(event.key) || sort.key !== 'home') return;
             event.preventDefault();
-            const item = handle.closest('.lineup-item');
-            const before = order();
-            if (event.key === 'ArrowUp' && item.previousElementSibling) list.insertBefore(item, item.previousElementSibling);
-            if (event.key === 'ArrowDown' && item.nextElementSibling) list.insertBefore(item.nextElementSibling, item);
+            const item = handle.closest('.is-lineup');
+            const list = lineup();
+            const at = list.indexOf(item);
+            const to = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? at - 1 : at + 1;
+            if (at < 0 || to < 0 || to >= list.length) return;
+            const before = list.map((el) => el.dataset.id);
+            if (to < at) list[to].before(item); else list[to].after(item);
             renumber();
             handle.focus();
             save(before);
@@ -227,7 +303,7 @@
     }
 
     function init(root) {
-        initLineup(root);
+        initVehicles(root);
         initPhotoPreview(root);
     }
 

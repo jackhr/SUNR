@@ -28,11 +28,13 @@ portal; everything else on the pages is plain HTML in `app/pages/`. Built on Tro
 - **Bookings:** every booking request with the customer's details, itinerary, add-ons and prices; filter to the
   ones not yet confirmed and mark them confirmed. "View as the customer" opens their confirmation page.
 - **Vehicles:** name, type, prices (US$ and EC$), collision insurance rate, seats, bags, doors, 4WD/AC/manual,
-  photo (saved as AVIF), and multi-day discounts ("N days or more: this daily price"). Shown as tiles or a list.
+  photo (saved as AVIF), and multi-day discounts ("N days or more: this daily price"). Shown as tiles or a list,
+  sortable by home page order, name, price or bookings (the choice is remembered in that browser).
   Vehicles are never deleted, because old bookings point at them: untick **Bookable** to take one off the site
   (it then appears nowhere, home page included).
-- **Home page lineup:** all in the Home page panel under the vehicle list: add a bookable vehicle (it goes to the
-  end), drag by the handle to reorder (or arrow keys on the handle), remove. Positions renumber themselves.
+- **Home page lineup:** on the Vehicles page itself. The star on each bookable vehicle adds it to the home page
+  (at the end) or takes it off; a filled star shows its position. Sorted by Home page, the starred vehicles come
+  first and can be dragged into order by the handle (or arrow keys on the handle). Positions renumber themselves.
 - Saving never reloads the page: forms are sent in the background and the result appears in place, with the
   message as a pop-up at the bottom (`public/admin/assets/admin.js`). Logging in and out are normal page loads.
 - **Audit log:** every change, with what it was before and after.

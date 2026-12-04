@@ -1,5 +1,29 @@
-<?php /** @var list<array<string,mixed>> $vehicles @var list<array<string,mixed>> $lineup @var string $view tiles|list */ ?>
-<section class="card">
+<?php
+/** @var list<array<string,mixed>> $vehicles (home page lineup first, in order; then bookable; then hidden) @var string $view tiles|list */
+
+// Data for sorting in the browser, the home page star and (for lineup vehicles) the drag handle.
+$attrs = static function (array $v): string {
+    $home = $v['landing_order'] !== null ? (string) $v['landing_order'] : '';
+    return ' data-id="' . e($v['id']) . '" data-name="' . e(mb_strtolower((string) $v['name'])) . '" data-price="' . e($v['base_price_USD'])
+        . '" data-bookings="' . e($v['bookings']) . '" data-showing="' . e($v['showing']) . '" data-home="' . e($home) . '"';
+};
+$star = static function (array $v): string {
+    if ((int) $v['showing'] !== 1) {
+        return '<span class="star is-unavailable" title="Hidden vehicles cannot be on the home page">–</span>';
+    }
+    $on = $v['landing_order'] !== null;
+    $action = $on ? '/admin/home-page/' . $v['id'] . '/remove' : '/admin/home-page/add';
+    $label = $on ? 'On the home page, position ' . $v['landing_order'] . '. Click to take it off.' : 'Not on the home page. Click to add it at the end.';
+    return '<form method="post" action="' . e($action) . '" class="star-form">' . csrf_field()
+        . ($on ? '' : '<input type="hidden" name="vehicle_id" value="' . e($v['id']) . '">')
+        . '<button type="submit" class="star' . ($on ? ' is-on' : '') . '" aria-pressed="' . ($on ? 'true' : 'false') . '" title="' . e($label) . '" aria-label="' . e($v['name'] . ': ' . $label) . '">'
+        . ($on ? '★ <span class="star-pos">' . e($v['landing_order']) . '</span>' : '☆') . '</button></form>';
+};
+$handle = static fn (array $v): string => $v['landing_order'] === null ? ''
+    : '<button type="button" class="drag-handle" aria-label="Move ' . e($v['name']) . ' in the home page order (drag, or use the arrow keys)" title="Drag to reorder the home page"><span aria-hidden="true">⠿</span></button>';
+$status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span class="badge ok">Bookable</span>' : '<span class="badge off">Hidden</span>';
+?>
+<section class="card" data-vehicles-page>
     <div class="card-head">
         <h1>Vehicles</h1>
         <div class="card-head-actions">
@@ -10,84 +34,67 @@
             <a class="button" href="/admin/vehicles/new">Add a vehicle</a>
         </div>
     </div>
-    <p class="muted">Bookable vehicles appear on the booking page. Hidden ones appear nowhere on the site.</p>
+    <p class="muted">Bookable vehicles appear on the booking page; hidden ones appear nowhere on the site. ★ = on the home page: click a star to add or remove a vehicle (new ones go to the end).</p>
+
+    <div class="sort-bar" data-sort-bar hidden>
+        <span class="muted">Sort by</span>
+        <button type="button" class="sort-button" data-sort="home">Home page</button>
+        <button type="button" class="sort-button" data-sort="name">Name</button>
+        <button type="button" class="sort-button" data-sort="price">Price</button>
+        <button type="button" class="sort-button" data-sort="bookings">Bookings</button>
+        <span class="muted sort-hint" data-sort-hint>Sort by Home page to drag the home page order.</span>
+        <span class="muted sort-hint" data-drag-hint>Drag ⠿ to reorder the home page (or focus it and use the arrow keys).</span>
+    </div>
+
+    <form method="post" action="/admin/home-page/order" data-lineup-form hidden><?= csrf_field() ?></form>
 
 <?php if ($vehicles === []): ?>
     <p class="muted">No vehicles yet.</p>
 <?php elseif ($view === 'tiles'): ?>
-    <ul class="vehicle-tiles">
+    <ul class="vehicle-tiles" data-vehicles data-layout="grid">
     <?php foreach ($vehicles as $v): ?>
-        <li class="vehicle-tile<?= $v['showing'] ? '' : ' is-off' ?>">
-            <a href="/admin/vehicles/<?= e($v['id']) ?>">
-                <img src="<?= e(vehicle_image_url($v)) ?>" alt="">
-                <span class="tile-status"><?= $v['showing'] ? '<span class="badge ok">Bookable</span>' : '<span class="badge off">Hidden</span>' ?></span>
+        <li class="vehicle-tile<?= $v['showing'] ? '' : ' is-off' ?><?= $v['landing_order'] !== null ? ' is-lineup' : '' ?>"<?= $attrs($v) ?>>
+            <a href="/admin/vehicles/<?= e($v['id']) ?>" class="tile-link">
+                <img src="<?= e(vehicle_image_url($v)) ?>" alt="" draggable="false">
                 <span class="tile-name"><?= e($v['name']) ?></span>
                 <span class="muted"><?= e($v['type']) ?> · <?= e($v['people']) ?> seats</span>
                 <span class="tile-facts">
                     <span><b>US$<?= e($v['base_price_USD']) ?></b> per day</span>
                     <span>Insurance US$<?= e($v['insurance']) ?>/day</span>
-                    <span><?= $v['landing_order'] !== null ? e('Home page, position ' . $v['landing_order']) : 'Not on the home page' ?></span>
                     <span><?= e($v['bookings']) ?> booking<?= (int) $v['bookings'] === 1 ? '' : 's' ?></span>
                 </span>
             </a>
+            <span class="tile-status"><?= $status($v) ?></span>
+            <span class="tile-home"><?= $handle($v) ?><?= $star($v) ?></span>
         </li>
     <?php endforeach; ?>
     </ul>
 <?php else: ?>
-    <table>
-        <thead><tr><th></th><th>Vehicle</th><th>Per day</th><th>Insurance</th><th>Home page</th><th>Bookings</th><th>Status</th></tr></thead>
-        <tbody>
+    <table class="vehicle-table">
+        <thead><tr>
+            <th class="col-handle"><span class="visually-hidden">Reorder</span></th>
+            <th aria-sort="none" data-sort-th="home"><button type="button" class="th-sort" data-sort="home">Home page</button></th>
+            <th></th>
+            <th aria-sort="none" data-sort-th="name"><button type="button" class="th-sort" data-sort="name">Vehicle</button></th>
+            <th aria-sort="none" data-sort-th="price"><button type="button" class="th-sort" data-sort="price">Per day</button></th>
+            <th>Insurance</th>
+            <th aria-sort="none" data-sort-th="bookings"><button type="button" class="th-sort" data-sort="bookings">Bookings</button></th>
+            <th>Status</th>
+        </tr></thead>
+        <tbody data-vehicles data-layout="rows">
         <?php foreach ($vehicles as $v): ?>
-            <tr class="<?= $v['showing'] ? '' : 'is-off' ?>">
-                <td><img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt=""></td>
+            <tr class="<?= $v['showing'] ? '' : 'is-off' ?><?= $v['landing_order'] !== null ? ' is-lineup' : '' ?>"<?= $attrs($v) ?>>
+                <td class="col-handle"><?= $handle($v) ?></td>
+                <td class="col-home"><?= $star($v) ?></td>
+                <td><img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt="" draggable="false"></td>
                 <td><a href="/admin/vehicles/<?= e($v['id']) ?>"><?= e($v['name']) ?></a><br><span class="muted"><?= e($v['type']) ?> · <?= e($v['people']) ?> seats</span></td>
                 <td>US$<?= e($v['base_price_USD']) ?></td>
                 <td>US$<?= e($v['insurance']) ?></td>
-                <td><?= $v['landing_order'] !== null ? e('#' . $v['landing_order']) : '—' ?></td>
                 <td><?= e($v['bookings']) ?></td>
-                <td><?= $v['showing'] ? '<span class="badge ok">Bookable</span>' : '<span class="badge off">Hidden</span>' ?></td>
+                <td><?= $status($v) ?></td>
             </tr>
         <?php endforeach; ?>
         </tbody>
     </table>
-<?php endif; ?>
-</section>
-
-<section class="card" id="home-page">
-    <h2 class="card-title">Home page</h2>
-    <p class="muted">These vehicles appear on the home page, in this order. Drag them by the handle to reorder (or focus the handle and use the arrow keys). Only bookable vehicles can be added.</p>
-<?php if ($lineup === []): ?>
-    <p class="muted">No vehicles are on the home page yet.</p>
-<?php else: ?>
-    <form method="post" action="/admin/home-page/order" id="lineup-order" data-lineup-form>
-        <?= csrf_field() ?>
-    </form>
-    <ol class="home-lineup" data-lineup>
-    <?php foreach ($lineup as $i => $v): ?>
-        <li class="lineup-item" data-id="<?= e($v['id']) ?>">
-            <button type="button" class="drag-handle" aria-label="Move <?= e($v['name']) ?> (drag, or use the arrow keys)" title="Drag to reorder"><span aria-hidden="true">⠿</span></button>
-            <span class="lineup-pos"><?= e($i + 1) ?></span>
-            <img class="thumb" src="<?= e(vehicle_image_url($v)) ?>" alt="" draggable="false">
-            <span class="lineup-name"><a href="/admin/vehicles/<?= e($v['id']) ?>"><?= e($v['name']) ?></a> <span class="muted"><?= e($v['type']) ?> · US$<?= e($v['base_price_USD']) ?>/day</span></span>
-            <form method="post" action="/admin/home-page/<?= e($v['id']) ?>/remove" class="inline">
-                <?= csrf_field() ?>
-                <button type="submit" class="small danger" title="Take off the home page">Remove</button>
-            </form>
-        </li>
-    <?php endforeach; ?>
-    </ol>
-<?php endif; ?>
-<?php if ($addable !== []): ?>
-    <form method="post" action="/admin/home-page/add" class="inline lineup-add">
-        <?= csrf_field() ?>
-        <label for="lineup-add-vehicle" class="visually-hidden">Vehicle to add</label>
-        <select name="vehicle_id" id="lineup-add-vehicle" required>
-            <option value="">Add a vehicle to the home page…</option>
-            <?php foreach ($addable as $v): ?>
-                <option value="<?= e($v['id']) ?>"><?= e($v['name'] . ' (' . $v['type'] . ', US$' . $v['base_price_USD'] . '/day)') ?></option>
-            <?php endforeach; ?>
-        </select>
-        <button type="submit" class="small">Add</button>
-    </form>
 <?php endif; ?>
 </section>

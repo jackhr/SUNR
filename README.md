@@ -34,7 +34,8 @@ portal; everything else on the pages is plain HTML in `app/pages/`. Built on Tro
   (it then appears nowhere, home page included).
 - **Home page lineup:** on the Vehicles page itself. The star on each bookable vehicle adds it to the home page
   (at the end) or takes it off; a filled star shows its position. Sorted by Home page, the starred vehicles come
-  first and can be dragged into order by the handle (or arrow keys on the handle). Positions renumber themselves.
+  first and can be dragged into order by the handle (or arrow keys on the handle), or put in price order in one
+  click (Low → high / High → low, after a confirmation). Positions renumber themselves.
 - Saving never reloads the page: forms are sent in the background and the result appears in place, with the
   message as a pop-up at the bottom (`public/admin/assets/admin.js`). Logging in and out are normal page loads.
 - **Audit log:** every change, with what it was before and after.

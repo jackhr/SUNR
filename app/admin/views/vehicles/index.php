@@ -21,6 +21,7 @@ $star = static function (array $v): string {
 };
 $handle = static fn (array $v): string => $v['landing_order'] === null ? ''
     : '<button type="button" class="drag-handle" aria-label="Move ' . e($v['name']) . ' in the home page order (drag, or use the arrow keys)" title="Drag to reorder the home page"><span aria-hidden="true">⠿</span></button>';
+$lineupCount = count(array_filter($vehicles, static fn (array $v): bool => $v['landing_order'] !== null));
 $status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span class="badge ok">Bookable</span>' : '<span class="badge off">Hidden</span>';
 ?>
 <section class="card" data-vehicles-page>
@@ -44,6 +45,17 @@ $status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span cla
         <button type="button" class="sort-button" data-sort="bookings">Bookings</button>
         <span class="muted sort-hint" data-sort-hint>Sort by Home page to drag the home page order.</span>
         <span class="muted sort-hint" data-drag-hint>Drag ⠿ to reorder the home page (or focus it and use the arrow keys).</span>
+<?php if ($lineupCount > 1): ?>
+        <span class="price-order" data-price-order>
+            <span class="muted">Order by price:</span>
+<?php foreach (['asc' => 'Low → high', 'desc' => 'High → low'] as $dir => $label): ?>
+            <form method="post" action="/admin/home-page/sort" data-confirm="Reorder the home page by price, <?= $dir === 'asc' ? 'lowest' : 'highest' ?> first? This replaces the current order."><?= csrf_field() ?>
+                <input type="hidden" name="dir" value="<?= $dir ?>">
+                <button type="submit" class="sort-button"><?= $label ?></button>
+            </form>
+<?php endforeach; ?>
+        </span>
+<?php endif; ?>
     </div>
 
     <form method="post" action="/admin/home-page/order" data-lineup-form hidden><?= csrf_field() ?></form>

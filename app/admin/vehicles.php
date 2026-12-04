@@ -243,6 +243,19 @@ function admin_home_page_order(Request $request): Response
     return admin_back('/admin/vehicles', 'Home page order saved.');
 }
 
+/** Quick reorder of the home page vehicles by daily price: dir=asc (lowest first) or desc. Ties go by name. */
+function admin_home_page_sort(Request $request): Response
+{
+    $desc = $request->input('dir') === 'desc';
+    $before = admin_vehicles_lineup();
+    $rows = Db::all('SELECT id FROM vehicles WHERE landing_order IS NOT NULL AND showing = 1 ORDER BY base_price_USD '
+        . ($desc ? 'DESC' : 'ASC') . ', name, id');
+    $order = array_map('intval', array_column($rows, 'id'));
+    Db::transaction(static fn () => admin_vehicles_renumber($order));
+    admin_vehicles_lineup_logged($before, $order[0] ?? 0);
+    return admin_back('/admin/vehicles', 'Home page ordered by price, ' . ($desc ? 'highest' : 'lowest') . ' first.');
+}
+
 /** Add a bookable vehicle to the end of the lineup. */
 function admin_home_page_add(Request $request): Response
 {

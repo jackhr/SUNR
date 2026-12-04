@@ -207,7 +207,11 @@ table.discounts td { vertical-align: middle; }
 .sort-hint { margin-left: 8px; font-size: .82em; }
 [data-vehicles-page]:not(.is-home-sort) [data-drag-hint],
 [data-vehicles-page].is-home-sort [data-sort-hint],
-[data-vehicles-page].no-lineup [data-drag-hint] { display: none; }
+[data-vehicles-page].no-lineup [data-drag-hint],
+[data-vehicles-page]:not(.is-home-sort) [data-price-order] { display: none; }
+.price-order { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.price-order .muted { font-size: .82em; }
+.price-order form { margin: 0; }
 
 .star-form { display: inline; margin: 0; }
 .star {

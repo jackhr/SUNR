@@ -5,7 +5,7 @@
 $attrs = static function (array $v): string {
     $home = $v['landing_order'] !== null ? (string) $v['landing_order'] : '';
     return ' data-id="' . e($v['id']) . '" data-name="' . e(mb_strtolower((string) $v['name'])) . '" data-price="' . e($v['base_price_USD'])
-        . '" data-bookings="' . e($v['bookings']) . '" data-showing="' . e($v['showing']) . '" data-home="' . e($home) . '"';
+        . '" data-insurance="' . e($v['insurance']) . '" data-bookings="' . e($v['bookings']) . '" data-showing="' . e($v['showing']) . '" data-home="' . e($home) . '"';
 };
 $star = static function (array $v): string {
     if ((int) $v['showing'] !== 1) {
@@ -46,7 +46,7 @@ $status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span cla
 <?php foreach (['asc' => 'Low → high', 'desc' => 'High → low'] as $dir => $label): ?>
             <form method="post" action="/admin/home-page/sort" data-confirm="Reorder the home page by price, <?= $dir === 'asc' ? 'lowest' : 'highest' ?> first? This replaces the current order."><?= csrf_field() ?>
                 <input type="hidden" name="dir" value="<?= $dir ?>">
-                <button type="submit" class="sort-button"><?= $label ?></button>
+                <button type="submit" class="sort-button" data-price-dir="<?= $dir ?>" aria-pressed="false"><?= $label ?></button>
             </form>
 <?php endforeach; ?>
         </span>
@@ -84,9 +84,9 @@ $status = static fn (array $v): string => (int) $v['showing'] === 1 ? '<span cla
             <th></th>
             <th aria-sort="none" data-sort-th="name"><button type="button" class="th-sort" data-sort="name">Vehicle</button></th>
             <th aria-sort="none" data-sort-th="price"><button type="button" class="th-sort" data-sort="price">Per day</button></th>
-            <th>Insurance</th>
+            <th aria-sort="none" data-sort-th="insurance"><button type="button" class="th-sort" data-sort="insurance">Insurance</button></th>
             <th aria-sort="none" data-sort-th="bookings"><button type="button" class="th-sort" data-sort="bookings">Bookings</button></th>
-            <th>Status</th>
+            <th aria-sort="none" data-sort-th="status"><button type="button" class="th-sort" data-sort="status">Status</button></th>
         </tr></thead>
         <tbody data-vehicles data-layout="rows">
         <?php foreach ($vehicles as $v): ?>

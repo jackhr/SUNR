@@ -130,7 +130,7 @@
     // order is posted through the hidden [data-lineup-form], which saves in the background.
 
     const SORT_KEY = 'sunr-admin-vehicles-sort';
-    const DEFAULT_DIR = { home: 'asc', name: 'asc', price: 'asc', bookings: 'desc' };
+    const DEFAULT_DIR = { home: 'asc', name: 'asc', price: 'asc', insurance: 'asc', bookings: 'desc', status: 'asc' };
 
     function readSort() {
         try {
@@ -153,19 +153,35 @@
 
         const byName = (a, b) => a.dataset.name.localeCompare(b.dataset.name) || a.dataset.id - b.dataset.id;
         const homeRank = (el) => (el.dataset.home === '' ? 1e6 : +el.dataset.home);
+        // The column being sorted; the direction applies to it only, and ties always go by name, A to Z.
         const compare = {
-            // Home page order first, then the other bookable vehicles, then hidden ones (each by name).
-            home: (a, b) => homeRank(a) - homeRank(b) || b.dataset.showing - a.dataset.showing || byName(a, b),
+            // Home page order first, then the other bookable vehicles, then hidden ones.
+            home: (a, b) => homeRank(a) - homeRank(b) || b.dataset.showing - a.dataset.showing,
             name: byName,
-            price: (a, b) => a.dataset.price - b.dataset.price || byName(a, b),
-            bookings: (a, b) => a.dataset.bookings - b.dataset.bookings || byName(a, b),
+            price: (a, b) => a.dataset.price - b.dataset.price,
+            insurance: (a, b) => a.dataset.insurance - b.dataset.insurance,
+            bookings: (a, b) => a.dataset.bookings - b.dataset.bookings,
+            status: (a, b) => b.dataset.showing - a.dataset.showing,   // Bookable first
         };
+
+        // Light up "Low → high" / "High → low" when the home page is already in that price order, however it got
+        // there (equal prices in any order count).
+        function markPriceOrder() {
+            const prices = lineup().map((el) => +el.dataset.price);
+            const inOrder = (dir) => prices.every((p, i) => i === 0 || (dir === 'asc' ? prices[i - 1] <= p : prices[i - 1] >= p));
+            $$('[data-price-dir]', page).forEach((button) => {
+                const match = prices.length > 1 && inOrder(button.dataset.priceDir);
+                button.classList.toggle('current', match);
+                button.setAttribute('aria-pressed', match ? 'true' : 'false');
+            });
+        }
 
         function apply() {
             const sign = sort.dir === 'desc' ? -1 : 1;
-            items().sort((a, b) => sign * compare[sort.key](a, b)).forEach((el) => box.append(el));
+            items().sort((a, b) => sign * compare[sort.key](a, b) || byName(a, b)).forEach((el) => box.append(el));
             page.classList.toggle('is-home-sort', sort.key === 'home');
             page.classList.toggle('no-lineup', lineup().length === 0);
+            markPriceOrder();
             $$('[data-sort]', page).forEach((button) => {
                 const on = button.dataset.sort === sort.key;
                 button.classList.toggle('current', on);
@@ -195,11 +211,14 @@
 
         // ---- Dragging the home page order (only while sorted by Home page) ----
 
-        const renumber = () => lineup().forEach((el, i) => {
-            el.dataset.home = String(i + 1);
-            const pos = $('.star-pos', el);
-            if (pos) pos.textContent = i + 1;
-        });
+        const renumber = () => {
+            lineup().forEach((el, i) => {
+                el.dataset.home = String(i + 1);
+                const pos = $('.star-pos', el);
+                if (pos) pos.textContent = i + 1;
+            });
+            markPriceOrder();
+        };
 
         let saveTimer = null;
         const save = (before) => {

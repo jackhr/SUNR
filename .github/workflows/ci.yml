@@ -1,0 +1,96 @@
+# checks: runs on every push and pull request (PHP syntax and layout check).
+# deploy: after checks passed, rings the deploy doorbell of the matching server checkout and waits for
+#         the result, so a deploy that does not go through fails here, visibly.
+#   push to staging                      -> staging site   (site.json "staging_domain")
+#   push to main that is the merge of a
+#   pull request from staging            -> production     (site.json "domain")
+# The server re-checks all of this itself before deploying (core/bin/deploy.sh); this workflow only
+# decides when to ring. Repo secret needed: DEPLOY_SECRET (same value as DEPLOY_SECRET in the server's .env).
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-24.04          # ships PHP 8.3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PHP syntax
+        run: |
+          php --version
+          find . -name '*.php' -not -path './.git/*' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
+
+      - name: Layout check
+        run: php core/bin/check-layout.php
+
+  deploy:
+    name: deploy
+    needs: checks
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    concurrency:
+      group: deploy-${{ github.ref }}
+      cancel-in-progress: false
+    env:
+      DEPLOY_SECRET: ${{ secrets.DEPLOY_SECRET }}
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Is a deploy target configured?
+        id: cfg
+        run: |
+          if [ -n "$DEPLOY_SECRET" ]; then echo "on=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::DEPLOY_SECRET is not set for this repo; nothing to deploy to."; fi
+
+      - uses: actions/checkout@v7
+        if: steps.cfg.outputs.on == 'true'
+
+      - name: Only merged pull requests from staging deploy to production
+        if: steps.cfg.outputs.on == 'true' && github.ref == 'refs/heads/main'
+        run: |
+          n=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq "[.[] | select(.merged_at != null and .merge_commit_sha == \"$SHA\" and .base.ref == \"main\" and .head.ref == \"staging\" and .head.repo.full_name == \"$REPO\")] | length")
+          if [ "$n" -lt 1 ]; then
+            echo "::error::$SHA is not the merge of a pull request from staging. Direct pushes to main are never deployed."
+            exit 1
+          fi
+
+      - name: Ring the doorbell and wait for the deploy
+        if: steps.cfg.outputs.on == 'true'
+        run: |
+          if [ "$BRANCH" = main ]; then domain=$(jq -r .domain site.json); else domain=$(jq -r .staging_domain site.json); fi
+          url="https://$domain/_deploy"
+          echo "Deploying $BRANCH ${SHA:0:7} to $url"
+
+          call() {   # call ring|status -> prints the response body; fails on HTTP errors
+            local body sig
+            body=$(printf '{"action":"%s","sha":"%s","ts":%s}' "$1" "$SHA" "$(date +%s)")
+            sig=$(printf '%s' "$body" | openssl dgst -sha256 -hmac "$DEPLOY_SECRET" -r | cut -d' ' -f1)
+            curl -sS --fail-with-body --max-time 20 -X POST -H 'Content-Type: application/json' \
+                 -H "X-Deploy-Signature: sha256=$sig" -A 'site-deploy' --data "$body" "$url"
+          }
+
+          call ring; echo
+          for i in $(seq 1 60); do                      # up to ~10 minutes
+            sleep 10
+            s=$(call status) || { echo "status request failed: $s"; continue; }
+            head=$(jq -r .head <<<"$s"); state=$(jq -r .state <<<"$s"); for_sha=$(jq -r .sha <<<"$s")
+            msg=$(jq -r .message <<<"$s"); running=$(jq -r .running <<<"$s")
+            if [ "$head" = "$SHA" ]; then echo "Deployed: ${SHA:0:7} is live on $domain."; exit 0; fi
+            if [ "$running" != true ] && [ "$for_sha" = "$SHA" ] && { [ "$state" = failed ] || [ "$state" = waiting ]; }; then
+              echo "::error::Deploy did not go through ($state): $msg"; exit 1
+            fi
+            echo "[$i] $state${msg:+: $msg}"
+            if [ "$running" != true ] && [ $((i % 3)) -eq 0 ]; then call ring > /dev/null || true; fi   # ring again
+          done
+          echo "::error::Timed out waiting for the deploy of ${SHA:0:7}. See storage/logs/deploy.log on the server."
+          exit 1

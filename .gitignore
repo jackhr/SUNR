@@ -1,1 +1,23 @@
+# Server-only: secrets and client data. Never in git, never touched by a deploy.
+/.env
+/.env.*
+!/.env.example
+/storage/*
+!/storage/.gitkeep
+/public/uploads/*
+!/public/uploads/.gitkeep
+
+# Build output and build tools: built by the pipeline, never committed.
+/public/build/
+/frontend/node_modules/
+
+# Old secrets file (before .env). Keep ignored until it is deleted from every machine.
 /includes/env.php
+
+# Local tools
+.claude/
+.DS_Store
+
+
+# PHP error logs cPanel writes into site folders (they contain server paths).
+error_log

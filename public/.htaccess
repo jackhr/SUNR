@@ -25,9 +25,21 @@ RewriteRule ^ index.php [L,QSA]
     Header always set X-Content-Type-Options "nosniff"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set X-Frame-Options "SAMEORIGIN"
-    # Keep in step with Core\Response::SECURITY_HEADERS (PHP responses send the same value).
-    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    # Staging (staging.<domain>, site.json "staging_domain") is never indexed: every response, pages and static
+    # files alike (photos, CSS, robots.txt, sitemap.xml). PHP pages already say so outside production (Core\App);
+    # this covers what Apache serves on its own. robots.txt stays crawlable on purpose: a "Disallow" there would
+    # stop Google from seeing this header, and a blocked URL can still be listed from links elsewhere.
+    Header always set X-Robots-Tag "noindex, nofollow" "expr=%{HTTP_HOST} =~ m#^(www\.)?staging\.#i"
+    # The strict policy, for everything that is not PHP: static files and Apache's own error pages. PHP pages
+    # send their own (Core\Response::securityHeaders(): this policy plus the outside hosts a site lists under
+    # 'csp' in config/config.php), so this line must leave them alone: "set" would replace it, and the booking
+    # widget, hCaptcha or analytics a site declared would be blocked. Keep in step with
+    # Core\Response::SECURITY_HEADERS.
+    Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'" "expr=%{REQUEST_FILENAME} !~ m#\.php$#"
 </IfModule>
+
+# AVIF (photo uploads): not in Apache's own type list yet, so it was served with no Content-Type
+AddType image/avif .avif
 
 <IfModule mod_deflate.c>
     AddOutputFilterByType DEFLATE text/html text/plain text/css text/javascript application/javascript application/json application/xml image/svg+xml
@@ -39,6 +51,7 @@ RewriteRule ^ index.php [L,QSA]
     ExpiresByType image/png "access plus 30 days"
     ExpiresByType image/gif "access plus 30 days"
     ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/avif "access plus 30 days"
     ExpiresByType image/svg+xml "access plus 30 days"
     ExpiresByType text/css "access plus 7 days"
     ExpiresByType application/javascript "access plus 7 days"

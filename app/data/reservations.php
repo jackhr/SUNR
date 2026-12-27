@@ -110,6 +110,18 @@ function reservation_reset(): void
     Session::forget('reservation');
 }
 
+/**
+ * The date and time picked, as "Y-m-d H:i:s", or null. It comes from the picker's "value" ("2026-12-24 14:30"),
+ * which is the time in Antigua the customer means. Never use the picker's "ts" or "date" for this: they are moments
+ * in the time zone of the customer's browser, so 10:00 picked in London would become 06:00 here.
+ */
+function itinerary_time(mixed $picked): ?string
+{
+    $value = is_array($picked) && is_string($picked['value'] ?? null) ? $picked['value'] : '';
+    $time = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $value);
+    return $time !== false && $time->format('Y-m-d H:i') === $value ? $time->format('Y-m-d H:i:s') : null;
+}
+
 /** The itinerary as sent by the date pickers, cleaned: only the expected keys, short strings, numbers as numbers. */
 function itinerary_clean(mixed $data): ?array
 {
@@ -135,7 +147,9 @@ function itinerary_clean(mixed $data): ?array
         'pickUpDate' => $date($data['pickUpDate'] ?? []),
         'returnDate' => $date($data['returnDate'] ?? []),
     ];
-    $itinerary['days'] = days_between($itinerary['pickUpDate']['date'], $itinerary['returnDate']['date']);
+    $pickUp = itinerary_time($itinerary['pickUpDate']);
+    $return = itinerary_time($itinerary['returnDate']);
+    $itinerary['days'] = $pickUp !== null && $return !== null ? days_between($pickUp, $return) : 1;
     return $itinerary;
 }
 
@@ -355,7 +369,9 @@ function reservation_place(array $reservation, array $customer): array
 {
     $itinerary = $reservation['itinerary'] ?? null;
     $vehicle = isset($reservation['vehicle']['id']) ? vehicle_find_bookable((int) $reservation['vehicle']['id']) : null;
-    if ($itinerary === null) {
+    $pickUp = itinerary_time($itinerary['pickUpDate'] ?? null);
+    $return = itinerary_time($itinerary['returnDate'] ?? null);
+    if ($itinerary === null || $pickUp === null || $return === null) {
         return [null, 'Please complete the itinerary section of the booking before submitting.'];
     }
     if ($vehicle === null) {
@@ -363,7 +379,7 @@ function reservation_place(array $reservation, array $customer): array
     }
 
     // Prices come from the database, never from the browser.
-    $days = max(1, (int) ($itinerary['days'] ?? 1));
+    $days = days_between($pickUp, $return);
     $addOns = [];
     foreach (array_keys($reservation['add_ons'] ?? []) as $id) {
         if (($addOn = add_on_find((int) $id)) !== null) {
@@ -374,7 +390,7 @@ function reservation_place(array $reservation, array $customer): array
     $vehicleSubtotal = vehicle_day_price($vehicle, $discount) * $days;
     $subtotal = $vehicleSubtotal + add_ons_total($addOns, $days, $vehicle);
 
-    $key = Db::transaction(static function () use ($customer, $itinerary, $vehicle, $addOns, $days, $subtotal): string {
+    $key = Db::transaction(static function () use ($customer, $itinerary, $pickUp, $return, $vehicle, $addOns, $days, $subtotal): string {
         Db::exec(
             'INSERT INTO contact_info (first_name, last_name, driver_license, hotel, country_or_region, street,
                 town_or_city, state_or_county, phone, email) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -386,9 +402,9 @@ function reservation_place(array $reservation, array $customer): array
         } while (Db::value('SELECT id FROM order_requests WHERE `key` = ?', [$key]) !== null);
         Db::exec(
             'INSERT INTO order_requests (`key`, pick_up, drop_off, pick_up_location, drop_off_location, confirmed,
-                contact_info_id, sub_total, car_id, days) VALUES (?, FROM_UNIXTIME(?), FROM_UNIXTIME(?), ?, ?, 0, ?, ?, ?, ?)',
+                contact_info_id, sub_total, car_id, days) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?)',
             [
-                $key, intdiv((int) $itinerary['pickUpDate']['ts'], 1000), intdiv((int) $itinerary['returnDate']['ts'], 1000),
+                $key, $pickUp, $return,
                 $itinerary['pickUpLocation'], $itinerary['returnLocation'], $contactId, $subtotal, (int) $vehicle['id'], $days,
             ]
         );
